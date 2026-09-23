@@ -15,6 +15,10 @@ const pulse=(a,b,c,d,x)=>S(a,b,x)*(1-S(c,d,x))
 function skew(x){x=clamp(x);return x*(1.64-.64*x)}
 function ej(t){return S(0,1,skew((t-240)/250))}
 function fill(t){return .695*S(0,1,skew((t-560)/145))+.075*S(660,875,t)+.23*S(848,985,t)}
+export function ecg(t){
+  const g=(m,w)=>Math.exp(-.5*((t-m)/w)**2)
+  return .15*(g(49,19)+g(849,19))-.094*g(173,6)+1.04*g(193,7.6)-.225*g(216,9)+.323*g(412,31)
+}
 export function beat(ms){
   const t=(ms%800+800)%800
   const f=t<190?t+800:t,fi=fill(f),fo=ej(t),V=t<190||t>=560?fi:1-fo,k=1-V

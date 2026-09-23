@@ -101,10 +101,16 @@ footer{position:relative;grid-column:1/-1;display:grid;grid-template-rows:minmax
 #speeds{display:flex;background:#061323;box-shadow:inset 0 0 0 1px #20364e;padding:3px;border-radius:8px}
 #speeds button{padding:0 clamp(8px,.73vw,14px);height:27px;font-size:13px}
 #speeds button[aria-pressed=true]{background:#193946;color:var(--mint)}
-#trace{min-height:0;min-width:0;padding:14px var(--pad) 11px;display:grid;grid-template-rows:1fr 42px;gap:4px;min-width:0}
+#trace{min-height:0;min-width:0;padding:14px var(--pad) 11px;display:grid;grid-template-rows:22px minmax(0,1fr) 30px;gap:4px;min-width:0}
 #trace .row{justify-content:start;font-size:13px;color:#d3e2f2}
+#trace strong{display:flex;align-items:center;gap:7px;font-weight:550}
+#trace strong svg{color:var(--mint);height:18px}
 #trace .time{margin-left:auto;color:#8fa9c4;font-size:13px}
 .time b{color:#daeaf9;font-weight:550}
+#trace .curve{font-size:12px;border:0;color:#9cb1cc;padding:2px 8px}
+.curve i{height:2px;width:13px;background:#6c7f97;border-radius:2px}
+.curve[aria-pressed=true] i{background:#82afff}
+#plot{contain:size;min-width:0;width:100%;height:100%;min-height:0;display:block;cursor:ew-resize;touch-action:none}
 #stops{display:flex;align-items:stretch;gap:5px;min-width:0}
 #stops button{min-width:0;flex:1;font-size:12px;color:#9ab2ca;background:#112438;letter-spacing:.25px;border-radius:5px}
 #stops button:hover{color:white;background:#1b3549}
@@ -146,7 +152,7 @@ dialog pre{white-space:pre-wrap;font:12px/1.5 monospace}
  #transport{grid-row:2;flex-direction:row;gap:12px;border:0;margin:0;justify-content:space-evenly}
  #keys{gap:4px} #play{height:38px;width:38px} #keys .ic{min-width:32px}
  #speeds button{font-size:12px;padding:0 7px}
- #trace{padding:8px 11px 0;gap:3px;grid-template-rows:1fr 42px}
+ #trace{padding:8px 11px 0;gap:3px;grid-template-rows:22px minmax(0,1fr) 30px}
  #stops{overflow-x:auto;scrollbar-width:none;padding:0 0 2px;gap:4px}
  #stops button{min-width:62px;font-size:11px}
  #view,#labels{top:12px} #view button{font-size:12px;padding:0 8px;height:28px}
@@ -197,7 +203,8 @@ dialog pre{white-space:pre-wrap;font:12px/1.5 monospace}
   <div id="speeds" role="group" aria-label="播放速度"><button>0.1×</button><button>0.25×</button><button>0.5×</button><button>1×</button></div>
  </div>
  <section id="trace">
-  <div class="row"><strong>心动时相</strong><div class="time"><b id="ms">324</b> / 800 ms</div></div>
+  <div class="row"><strong><svg viewBox="0 0 24 24"><path d="M1 12h5l4-10 4.5 20 3.5-10h5"/></svg>Ⅱ 导联心电图</strong><button id="volume" class="curve" aria-pressed="false" title="叠加或隐藏相对心室容积曲线"><i></i>心室容积</button><div class="time"><b id="ms">324</b> / 800 ms</div></div>
+  <canvas id="plot" role="slider" aria-label="心动周期时间，拖动或按方向键定位" aria-valuemin="0" aria-valuemax="800" tabindex="0"></canvas>
   <nav id="stops" aria-label="定位到时相并暂停"></nav>
  </section>
 </footer>
@@ -206,11 +213,11 @@ dialog pre{white-space:pre-wrap;font:12px/1.5 monospace}
  <div class="row"><h2>观察一次心跳</h2><button id="close" class="ic" title="关闭" data-icon="close"></button></div>
  <h3>旋转与定位</h3>
  <p>拖动旋转，滚轮或双指捏合缩放。按住 Shift 拖动、右键拖动或双指同向移动可平移。双击模型恢复四腔视角。</p>
- <p>空格播放或暂停。点击下方的时相名称即可定格。左右方向键每次移动 10 ms。选中三维画布时，方向键改为旋转。暂停时仍可调整视角和图层。</p>
+ <p>空格播放或暂停。拖动心电图，或点击下方的时相名称即可定格。左右方向键每次移动 10 ms。选中三维画布时，方向键改为旋转。暂停时仍可调整视角和图层。</p>
  <h3>颜色与图层</h3>
  <ul><li>蓝色表示右心与肺动脉血流，粉红表示左心与主动脉血流。心脏表面的红色分支是冠状动脉。</li><li>金色光点标记窦房结和房室结。虚线示意心房内的传播，实线示意希氏束、左右束支及末梢分支。心肌泛金表示去极化，淡紫表示心室复极。</li><li>关闭心肌收缩可固定心脏外形，单独观察电活动、瓣膜和血流。关闭心肌与心腔可查看内层结构。标注随视角移动。</li></ul>
  <h3>模型与边界</h3>
- <p>正常窦性心律示例为 75 次/分。每个周期 800 ms，播放倍率仅改变观察速度。心肌形变、传导路径、瓣叶及流线均为教学示意。左右心同类瓣膜按相同时刻开合，粒子只显示跨瓣血流。用于概念演示，不用于诊断。</p>
+ <p>正常窦性心律示例为 75 次/分。每个周期 800 ms，播放倍率仅改变观察速度。Ⅱ 导联、相对心室容积、心肌形变、传导路径、瓣叶及流线均为教学示意。左右心同类瓣膜按相同时刻开合，粒子只显示跨瓣血流。用于概念演示，不用于诊断。</p>
  <p>时序参考 <a href="https://cvphysiology.com/heart-disease/hd002b" target="_blank" rel="noopener">等容收缩</a>、<a href="https://cvphysiology.com/heart-disease/hd002c" target="_blank" rel="noopener">快速射血</a>及 <a href="https://openstax.org/books/anatomy-and-physiology/pages/19-3-cardiac-cycle" target="_blank" rel="noopener">OpenStax 心动周期</a>。</p>
  <details><summary>模型来源与开源许可</summary><p>BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International</p><p><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank" rel="noopener">BodyParts3D 4.0</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>。本作品对原始网格进行了选取、焊接、平滑、裁切、重新着色和动态形变，按原网格截面重建了连续主动脉，另行构建了瓣膜、传导与血流示意。</p><p>Three.js 0.187.0</p><pre><!--LICENSE--></pre></details>
 </dialog>
