@@ -1,0 +1,10 @@
+{
+  "name": "heartscope-cycle",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {},
+  "dependencies": {
+    "three": "0.187.0"
+  }
+}

@@ -1,0 +1,4 @@
+node_modules/
+/HeartScope-*.html
+.DS_Store
+npm-debug.log*
