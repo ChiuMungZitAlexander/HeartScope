@@ -1,21 +1,60 @@
 import * as T from 'three'
+import {deform} from '@heart/cycle'
 
 const vertexShader=`
 attribute float part,band;
+uniform float k, A, ten, early;
 varying vec3 norm, origin;
 varying float trim;
 varying float kind, depth;
+vec3 motion(vec3 p){
+  float x=p.x, y=p.y, z=p.z;
+  bool inner=(part==3.||part==4.);
+  float v=smoothstep(426.,585.,y), h=clamp((y-535.)/462.,0.,1.);
+  float axis=663.+88.*h;
+  float twist=(k*.065+(inner?0.:ten*.021))*(h*1.7-.67)*v;
+  float r=1.-(.135*k+(inner?0.:.011*ten))*v;
+  float c=cos(twist),d=sin(twist);
+  float X=axis+r*((x-axis)*c+(z-40.)*d);
+  float Z=40.+r*((z-40.)*c-(x-axis)*d);
+  float Y=y+smoothstep(276.,453.,y)*k*(49.-60.*h)+(inner?1.:smoothstep(276.,453.,y))*early*4.;
+  if(inner){
+    float ctr=part==4.?545.+109.*h:810.-18.*h;
+    X-=k*v*(x-ctr)*(part==4.?.176:.205);
+    Z-=k*v*(z-42.)*.172;
+    Y-=k*v*h*16.;
+  }else{
+    float base=515.+300.*smoothstep(615.,718.,x);
+    float a=(1.-smoothstep(467.,544.,y))*smoothstep(179.,370.,y)*A;
+    X-=(x-base)*a*.138;Y-=(y-518.)*a*.135;Z-=(z+3.)*a*.155;
+  }
+  if(part==7.||part==8.){
+    float w=smoothstep(379.,550.,y);
+    float m=ten*(.97-.81*smoothstep(273.,499.,y))*(1.-smoothstep(270.,380.,y));
+    X=x+(X-x)*w+(x-701.)*.009*m;
+    Y=y+(Y-y)*w+2.*m;
+    Z=z+(Z-z)*w;
+  }
+  return vec3(X-700.,550.-Y,Z);
+}
 void main(){
   trim=band;
   kind=part;
   origin=vec3(position.x+700.,550.-position.y,position.z);
-  vec3 p=position;
-  norm=normalMatrix*normal;
+  vec3 p=motion(origin);
+  vec3 n=normal;
+  // Differentiate the deforming surface along an orthogonal tangent pair.
+  vec3 u=normalize(cross(n,abs(n.y)<.92?vec3(0.,1.,0.):vec3(1.,0.,0.)));
+  vec3 v=cross(n,u);
+  vec3 signY=vec3(1.,-1.,1.);
+  vec3 N=cross(motion(origin+signY*u)-p,motion(origin+signY*v)-p);
+  norm=normalMatrix*(length(N)>.001?normalize(N):n);
   vec4 mv=modelViewMatrix*vec4(p,1.);
   depth=mv.z+2200.;
   gl_Position=projectionMatrix*mv;
 }`
 const fragmentShader=`
+uniform float ten, A;
 varying vec3 norm,origin;
 varying float trim;
 varying float kind,depth;
@@ -33,6 +72,7 @@ void main(){
   vec3 c;
   if(kind<2.5){
     c=vec3(.759,.353,.44)*(.5+.54*key)+cold*(.69*rim+.42*glow+.13*side)+warm*.17*spec;
+    c+=vec3(.065,.029,.022)*(kind<.5?ten:max(0.,A));
   }else if(kind<6.5){
     bool right=kind>3.5&&kind<5.5;
     vec3 base=right?vec3(.024,.19,.31):vec3(.37,.072,.15);
@@ -112,7 +152,7 @@ export function anatomy(canvas,data){
   camera.updateMatrixWorld()
   const rig=new T.Group(),overlay=new T.Scene()
   overlay.add(rig)
-  const u={}
+  const u={A:{value:0},k:{value:0},ten:{value:0},early:{value:0}}
   const mat=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:u,side:T.DoubleSide})
   const cu={onLayer:{value:new T.Vector4()},opacity:{value:.56}}
   const layers=['wall','cavity','vessels','coronary'].map((name,i)=>{
@@ -132,6 +172,7 @@ export function anatomy(canvas,data){
   quad.frustumCulled=false
   flat.add(quad)
   let width,height,unit
+  const rest={k:0,ten:0,early:0,A:0}
   function resize(w,h){
     width=Math.max(w,1);height=Math.max(h,1)
     unit=Math.min(width/1140,height/1078)
@@ -142,6 +183,9 @@ export function anatomy(canvas,data){
     camera.left=-width/unit/2;camera.right=-camera.left;camera.top=height/unit/2;camera.bottom=-camera.top
   }
   function draw(state,opts,view){
+    const shape=opts.motion?state:rest
+    const move=(x,y,z,type=0)=>point(...deform(x,y,z,type,shape))
+    for(const k of ['k','A','ten','early'])u[k].value=shape[k]
     cu.opacity.value=opts.opacity
     camera.zoom=view.zoom
     camera.updateProjectionMatrix()
@@ -161,7 +205,7 @@ export function anatomy(canvas,data){
     renderer.render(flat,camera)
     renderer.render(overlay,camera)
     return (coords)=>{
-      const p=point(...coords).applyMatrix4(rig.matrixWorld).project(camera)
+      const p=move(...coords).applyMatrix4(rig.matrixWorld).project(camera)
       return [(p.x+1)*width/2,(1-p.y)*height/2,p.z]
     }
   }

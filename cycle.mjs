@@ -26,3 +26,29 @@ export function beat(ms){
   return {t,V,k,phase:phases.findLastIndex(p=>t>=p[0]),fi,fo,av,sl,iflux,oflux,ten,at,
     A:.84*at-.32*pulse(169,498,558,720,t),early:ten*V,rel:pulse(481,517,557,608,t),U:1-k*.10}
 }
+// This deformation field has the same coordinates and parameters as the vertex shader.
+// Ventricular cavities translate rigidly in the two isovolumic intervals.
+export function deform(x,y,z,type,s){
+  const {k,A,ten,early}=s, inner=type===1||type===2
+  const v=S(426,585,y),h=clamp((y-535)/462),axis=663+88*h
+  const twist=(k*.065+(inner?0:ten*.021))*(h*1.7-.67)*v
+  const r=1-(.135*k+(inner?0:.011*ten))*v,c=Math.cos(twist),d=Math.sin(twist)
+  let X=axis+r*((x-axis)*c+(z-40)*d), Z=40+r*((z-40)*c-(x-axis)*d)
+  let Y=y+S(276,453,y)*k*(49-60*h)+(inner?1:S(276,453,y))*early*4
+  if(inner){
+    const ctr=type===1?545+109*h:810-18*h
+    X-=k*v*(x-ctr)*(type===1?.176:.205)
+    Z-=k*v*(z-42)*.172
+    Y-=k*v*h*16
+  }else{
+    const base=515+300*S(615,718,x), a=(1-S(467,544,y))*S(179,370,y)*A
+    X-=(x-base)*a*.138;Y-=(y-518)*a*.135;Z-=(z+3)*a*.155
+  }
+  if(type===3){
+    const w=S(379,550,y),m=ten*(.97-.81*S(273,499,y))*(1-S(270,380,y))
+    X=x+(X-x)*w+(x-701)*.009*m
+    Y=y+(Y-y)*w+2*m
+    Z=z+(Z-z)*w
+  }
+  return [X,Y,Z]
+}
