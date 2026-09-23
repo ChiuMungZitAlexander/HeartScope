@@ -1,9 +1,126 @@
-document.querySelector("canvas").style="width:100vw;height:100vh"
 import {anatomy} from '@heart/anatomy'
 import {beat} from '@heart/cycle'
-import * as T from 'three'
-const model=anatomy(document.querySelector('canvas'),DATA)
-const opt={wall:true,cavity:true,coronary:true, motion:true,blood:true,electric:true,vessels:true,valves:true,opacity:.56}
-model.resize(innerWidth,innerHeight)
-window.draw=(t,ry=0,rx=0,p={})=>{model.draw(beat(t),{...opt,...p},{zoom:1,dx:0,dy:0,q:new T.Quaternion().setFromEuler(new T.Euler(rx,ry,0))})}
-draw(325)
+import {navigation,annotate} from '@heart/view'
+const $=id=>document.getElementById(id)
+const icons={
+  layers:'<path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/>',
+  expand:'<path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/>',
+  collapse:'<path d="M8 3v6H2m14-6v6h6M8 21v-6H2m14 6v-6h6"/>',
+  info:'<circle cx="12" cy="12" r="9.2"/><path d="M12 11v5m0-9v.5"/>',
+  tag:'<path d="M3.5 4h9l9 9-8.5 8.5-9.5-9.4z"/><circle cx="8.2" cy="8.5" r="1.4"/>',
+  center:'<path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2"/>',
+  close:'<path d="M5 5l14 14M5 19 19 5"/>',plus:'<path d="M4 12h16M12 4v16"/>',minus:'<path d="M4 12h16"/>',
+  prev:'<path d="M5 5v14m14-13v12L9 12z" fill="currentColor"/>',next:'<path d="M19 5v14M5 6v12l10-6z" fill="currentColor"/>',
+  pause:'<rect x="5" y="3.5" width="5" height="17" rx="1.2"/><rect x="14" y="3.5" width="5" height="17" rx="1.2"/>',
+  play:'<path d="M6 4c0-1.2 1-1.8 2.1-1.1l13 8.1q1.5 1 0 2l-13 8.1C7 21.8 6 21.2 6 20z"/>',
+  wall:'<path d="M12 20S2.4 14.1 2.4 8.5C2.4 3.2 9 2 12 6.5 15 2 21.6 3.2 21.6 8.5 21.6 14.1 12 20 12 20z"/><path d="M6 8.5c.4-1 1-1.6 2.1-1.6"/>',
+  cavity:'<path d="M11 10C4 12 2 8 4 5s7-2 7 5Zm2 0c7 2 9-2 7-5s-7-2-7 5ZM11 13c-7-2-9 2-6 5 3 3 6 2 6-5Zm2 0c7-2 9 2 6 5-3 3-6 2-6-5Z"/>',
+  vessels:'<path d="M6 21v-9a6 6 0 0 1 12 0v8m-8 1v-9a2 2 0 0 1 4 0v3M9 6V3m4 3V2m4 6V4M3 14h3m12 1h3"/>',
+  coronary:'<path d="M8 3c0 6 5 7 5 13v5M4 6c1 3 4 4 7 4m2 6c-2-2-5-2-8-1m7-2c5-3 5-6 5-10m-1 6 5-2"/>',
+  valves:'<circle cx="12" cy="12" r="9"/><path d="M12 3c0 5 1 8 0 9s-4 1-8 4m8-4c3 0 5 2 8 4"/>',
+  electric:'<path d="M13 2 4 14h7l-1 8L20 9h-8z"/>',
+  blood:'<path d="M12 2C8 8 5 11 5 15a7 7 0 0 0 14 0c0-4-3-7-7-13zM8.5 15q0 3 3 3.5"/>',
+  motion:'<path d="M2 12h5l3-9 5 18 3-9h4"/>'
+}
+const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+icons[k]+'</svg>'
+function setIcon(el,key,name){
+  el.title=name;el.setAttribute('aria-label',name)
+  el.innerHTML=icon(key)
+}
+document.querySelectorAll('[data-icon]').forEach(b=>{
+  if(b.textContent)b.insertAdjacentHTML('afterbegin',icon(b.dataset.icon))
+  else setIcon(b,b.dataset.icon,b.title)
+})
+const opts={labels:true,opacity:.56}
+const entries=[
+ ['wall','心肌壁','#f799a6','structure'],['cavity','四个心腔','#90cfff','other'],
+ ['vessels','大血管','#74b3e4','other'],['coronary','冠状动脉','#ff756b','other'],
+ ['valves','心脏瓣膜','#d8d5fa','other'],['electric','电传导','#ffd06d','dynamics'],
+ ['motion','心肌收缩','#f4a6b8','dynamics'],['blood','稀疏血流','#6ee3fc','dynamics']
+]
+const toggles={}
+for(const [k,label,color,parent] of entries){
+  opts[k]=true
+  const el=document.createElement('button')
+  el.className='layer';el.style.setProperty('--tone',color)
+  el.innerHTML=icon(k)+'<span>'+label+'</span><i class="switch" aria-hidden="true"></i>'
+  el.id='toggle-'+k;el.setAttribute('role','switch');el.setAttribute('aria-checked','true')
+  el.onclick=()=>{opts[k]=!opts[k];syncLayers()}
+  $(parent).appendChild(el);toggles[k]=el
+}
+function syncLayers(){
+  Object.keys(toggles).forEach(k=>toggles[k].setAttribute('aria-checked',opts[k]))
+  $('opacity').value=Math.round(opts.opacity*100)
+  $('opacity').disabled=!opts.wall
+  $('opacityVal').textContent=$('opacity').value+'%'
+  $('opacity').style.setProperty('--val',$('opacityVal').textContent)
+  $('opacityBox').classList.toggle('off',!opts.wall)
+  $('labels').setAttribute('aria-pressed',opts.labels)
+  $('empty').hidden=Object.keys(toggles).some(k=>k!=='motion'&&opts[k])
+  invalidate()
+}
+$('restore').onclick=$('showAll').onclick=()=>{
+  Object.keys(toggles).forEach(k=>opts[k]=true)
+  opts.labels=true;opts.opacity=.56;syncLayers()
+}
+$('opacity').oninput=()=>{opts.opacity=Number($('opacity').value)/100;syncLayers()}
+$('labels').onclick=()=>{opts.labels=!opts.labels;syncLayers()}
+const guide=$('guide'), panel=$('panel')
+function drawer(open){
+  panel.classList.toggle('show',open)
+  $('shade').hidden=!open;$('panelOpen').setAttribute('aria-expanded',open)
+  if(open)$('panelClose').focus()
+}
+$('panelOpen').onclick=$('miniPhase').onclick=()=>drawer(true)
+$('panelClose').onclick=$('shade').onclick=()=>drawer(false)
+const collapsed=matchMedia('(max-width:930px),(max-height:650px)')
+collapsed.onchange=()=>drawer(false)
+$('help').onclick=()=>guide.showModal()
+$('close').onclick=()=>guide.close()
+guide.addEventListener('click',e=>{if(e.target===guide){const r=guide.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)guide.close()}})
+if(!document.fullscreenEnabled)$('full').hidden=true
+$('full').onclick=async()=>{
+  try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
+  catch{$('full').hidden=true}
+}
+document.onfullscreenchange=()=>document.fullscreenElement?setIcon($('full'),'collapse','退出全屏'):setIcon($('full'),'expand','全屏')
+let request=0,model
+const canvas=$('heart')
+const view=navigation(canvas,invalidate)
+const labels=annotate($('tags'))
+function invalidate(){
+  if(!request&&!document.hidden)request=requestAnimationFrame(frame)
+}
+function frame(){
+  request=0
+  const s=beat(324)
+  if(model){
+    const project=model.draw(s,opts,view)
+    labels(project,opts,view)
+    $('loading').hidden=true
+  }
+}
+document.addEventListener('keydown',e=>{
+  if(!guide.open&&e.key==='Escape')drawer(false)
+})
+document.onvisibilitychange=()=>{
+  if(document.hidden){cancelAnimationFrame(request);request=0}else invalidate()
+}
+canvas.addEventListener('webglcontextlost',e=>{
+  e.preventDefault();$('loading').hidden=false;$('loading').textContent='图形上下文已中断，正在等待浏览器恢复。'
+})
+canvas.addEventListener('webglcontextrestored',()=>{invalidate()})
+function resize(){
+  if(model)model.resize(canvas.clientWidth,canvas.clientHeight)
+  invalidate()
+}
+try{
+  model=anatomy(canvas,DATA)
+  resize()
+}catch(error){
+  $('loading').textContent='无法启动三维渲染。请在启用 WebGL 2 的 Chrome、Edge 或 Safari 中打开。'
+  console.error(error)
+}
+const observer=new ResizeObserver(resize)
+observer.observe($('stage'))
+syncLayers()
