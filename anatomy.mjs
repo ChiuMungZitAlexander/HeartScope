@@ -223,8 +223,9 @@ export function anatomy(canvas,data){
     renderer.clear()
     renderer.render(flat,camera)
     flow.valves.visible=opts.valves
+    flow.blood.visible=opts.blood
     electric.electric.visible=opts.electric
-    if(opts.valves)flow.update(opts.motion?state:{...state,k:0},move)
+    if(opts.blood||opts.valves)flow.update(opts.motion?state:{...state,k:0},move)
     if(opts.electric)electric.update(state,move)
     renderer.render(overlay,camera)
     return (coords)=>{

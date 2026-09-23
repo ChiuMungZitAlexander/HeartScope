@@ -3,10 +3,16 @@
 // frame sets the annulus centers. The leaflet surfaces themselves are schematic.
 export function makeFlow(THREE, root, point) {
   const {Vector3, Group, BufferGeometry, BufferAttribute, Mesh, ShaderMaterial,
-         DoubleSide, CatmullRomCurve3, Matrix4} = THREE;
-  const valves = new Group();
-  valves.name = '瓣膜';
-  root.add(valves);
+         DoubleSide, DynamicDrawUsage, CatmullRomCurve3, Matrix4} = THREE;
+  const valves = new Group(), blood = new Group();
+  valves.name = '瓣膜'; blood.name = '心腔血流';
+  root.add(valves, blood);
+  const clamp = x => Math.min(1, Math.max(0, x));
+  function smooth(lo, hi, x) {
+    const v = clamp((x-lo)/(hi-lo));
+    return v*v*(3-2*v);
+  }
+
   // Free edges meet on a Y (three cusps) or a line (two leaflets).
   // Commissures stay attached. Opening rolls each cusp toward the rim and
   // moves its free edge downstream. Local +Z always points with the flow.
@@ -120,6 +126,14 @@ export function makeFlow(THREE, root, point) {
     r.x = r.path.map(()=>new Vector3());
     r.y = r.path.map(()=>new Vector3());
     r.z = r.path.map(()=>new Vector3());
+    r.lanes = Array.from({length:r.count},(_,i)=>{
+      const a=i*2.4+r.seed, d=.38+.55*((i*5+3)%11)/10;
+      return {
+        x:d*Math.cos(a), y:d*Math.sin(a),
+        offset:(i+.28*Math.sin(5.1*i+r.seed))/r.count + r.seed*.37+1,
+        size:.98+.17*Math.sin(i*5+r.seed)
+      };
+    });
   }
   const orientation = new Matrix4();
   function rig(r,move,s,op) {
@@ -147,10 +161,139 @@ export function makeFlow(THREE, root, point) {
     }
   }
 
-  function update(s,move) {
-    for(const r of routes) {
-      if (r.valve) rig(r,move,s,r.out?s.sl:s.av);
+  // Each highlight is a camera-facing feathered dot and a curved, tapered
+  // strip sampled in 3D. All strips and heads share one dynamic draw call.
+  const seg=7, verts=(seg+1)*2+4;
+  const capacity=routes.reduce((n,r)=>n+r.count,0)*verts;
+  const particles = new BufferGeometry();
+  const attr = (name,n)=>{
+    const a=new BufferAttribute(new Float32Array(n*capacity),n).setUsage(DynamicDrawUsage);
+    particles.setAttribute(name,a); return a;
+  };
+  const pos=attr('position',3), tangent=attr('direction',3), data=attr('glyph',4);
+  const distal=attr('distalRight',1);
+  const indices=[];
+  for(let v=0;v<capacity;v+=verts) {
+    for(let j=0;j<seg;j++) {
+      const k=v+2*j;
+      indices.push(k,k+1,k+2,k+2,k+1,k+3);
+    }
+    const head=v+2*(seg+1);
+    indices.push(head,head+1,head+2,head+2,head+1,head+3);
+  }
+  particles.setIndex(indices);
+  const ink = new ShaderMaterial({
+    side:DoubleSide, transparent:true, forceSinglePass:true,
+    toneMapped:false, depthWrite:false,
+    vertexShader:`
+      attribute vec3 direction;
+      attribute vec4 glyph;
+      attribute float distalRight;
+      varying vec4 info;
+      void main(){
+        vec4 p = modelViewMatrix * vec4(position,1.);
+        vec3 t = mat3(modelViewMatrix)*direction;
+        bool dotHead = glyph.z<0.;
+        float scale = length(modelViewMatrix[0].xyz);
+        if(dotHead){
+          p.xy += glyph.xy*(-glyph.z)*scale;
+        } else {
+          if(projectionMatrix[2][3]<0.) t.xy -= p.xy*(t.z/p.z);
+          vec2 side = vec2(-t.y,t.x) / max(length(t.xy),.0001);
+          p.xy += side*glyph.x*glyph.z*(.47+.53*glyph.y)*scale;
+        }
+        info=glyph;
+        // The distal right pulmonary artery runs behind the ascending aorta
+        // and superior vena cava. Restore full intensity from the rear.
+        float anterior=smoothstep(-.16,.52,modelViewMatrix[2].z/scale);
+        float zView=(mat3(modelViewMatrix)*position).z/scale;
+        float farBranch=1.-smoothstep(115.,255.,zView);
+        info.w*=1.-.84*anterior*distalRight*farBranch;
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader:`
+      varying vec4 info;
+      void main(){
+        float alpha=abs(info.w);
+        vec3 hue=info.w>0.?vec3(.29,.91,1.):vec3(1.,.50,.59);
+        if(info.z<0.){
+          float r=length(info.xy);
+          float disc=1.-smoothstep(.175,.28,r);
+          float core=1.-smoothstep(.02,.21,r);
+          hue=mix(hue,vec3(1.),.88*core);
+          alpha*=disc+(1.-disc)*.52*exp(-5.6*r*r);
+        } else {
+          float d=abs(info.x);
+          alpha*=pow(max(info.y,.0),.72)*(.82*exp(-9.*d*d)+.13*exp(-2.6*d*d));
+          hue=mix(hue,vec3(1.),.23);
+        }
+        gl_FragColor=vec4(hue,alpha);
+      }`
+  });
+  const marks = new Mesh(particles,ink);
+  marks.name='血流示踪粒子';
+  marks.frustumCulled=false;
+  marks.renderOrder=42;
+  blood.add(marks);
+
+  const samples=Array.from({length:seg+1},()=>new Vector3()), v=new Vector3();
+  let cursor=0;
+  function stream(r,op,amount,flux) {
+    if(op<=.04||flux<=0) return;
+    const speed=clamp(flux*135);
+    const visibility=smooth(.04,.43,op)*(.44+.56*Math.sqrt(speed));
+    const n=r.path.length-1;
+    const advance=amount*(r.out?1.05:1.26);
+    for (const lane of r.lanes) {
+      const u=(lane.offset+advance)%1;
+      const alpha=visibility*smooth(0,.115,u)*(1-smooth(.88,1,u));
+      if(alpha<.005) continue;
+      const tail=Math.min(u,(r.out ? .023 : .028)+speed*.046);
+      for(let i=0;i<=seg;i++){
+        const t=u-tail*(1-i/seg);
+        const knot=t*n, j=Math.min(n-1,Math.floor(knot)), f=knot-j;
+        const throat=1-smooth(.16,1.65,Math.abs(knot-r.slot));
+        const width=r.spread*(1-throat*(1-op*.45));
+        const p=r.curve.getPoint(t,samples[i]);
+        p.addScaledVector(v.lerpVectors(r.x[j],r.x[j+1],f),lane.x*width)
+          .addScaledVector(v.lerpVectors(r.y[j],r.y[j+1],f),lane.y*width);
+      }
+      const opacity=alpha*(r.right?1:-1);
+      distal.array.fill(r.pulmonaryRight?smooth(.58,.7,u):0,cursor,cursor+verts);
+      for(let i=0;i<=seg;i++){
+        const p=samples[i];
+        v.subVectors(samples[Math.min(i+1,seg)],samples[Math.max(i-1,0)]);
+        for(let j=0;j<2;j++,cursor++) {
+          pos.setXYZ(cursor,p.x,p.y,p.z);
+          tangent.setXYZ(cursor,v.x,v.y,v.z);
+          data.setXYZW(cursor,2*j-1,i/seg,lane.size*5.9,opacity);
+        }
+      }
+      const p=samples[seg];
+      for(let i=0;i<4;i++,cursor++) {
+        pos.setXYZ(cursor,p.x,p.y,p.z);
+        data.setXYZW(cursor,i%2?1:-1,i<2?-1:1,-lane.size*18,opacity);
+      }
     }
   }
-  return {valves,update};
+  function update(s,move) {
+    cursor=0;
+    for(const r of routes) {
+      const op = r.out?s.sl:s.av;
+      const flow = r.out?s.oflux:s.iflux;
+      const show = blood.visible && op>.04 && flow>0;
+      if(!show && !(valves.visible && r.valve)) continue;
+      rig(r,move,s,op);
+      if(show) stream(r,op,r.out?s.fo:s.fi,flow);
+    }
+    marks.visible=cursor>0;
+    particles.setDrawRange(0,cursor/verts*(seg+1)*6);
+    if(cursor) {
+      pos.needsUpdate=true;
+      tangent.needsUpdate=true;
+      data.needsUpdate=true;
+      distal.needsUpdate=true;
+    }
+  }
+  return {valves,blood,update};
 }
