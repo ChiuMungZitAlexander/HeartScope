@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#081524">
-<title>HeartScope · 正常心动周期</title>
+<title>HeartScope · 正常心动周期与 12 导联 · v0.2</title>
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:dark;--fg:#edf5ff;--muted:#a1b5cd;--dim:#819ab5;--mint:#6de9d6;--line:#20354b;--raised:#12273b;--blue:#84d9ff;--pink:#ff9eac;--gold:#ffcf74;--pad:clamp(18px,2.05vw,38px);--bar:clamp(56px,7.5dvh,74px);--lower:clamp(152px,20.6dvh,226px);--side:clamp(266px,21vw,332px);--family:"Avenir Next","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
@@ -90,31 +90,6 @@ aside{background:#0b1a2b;border-left:1px solid var(--line);padding:0 clamp(18px,
 #opacity::-moz-range-thumb{width:12px;height:12px;background:#dafffa;border:none;border-radius:50%}
 #opacity::-moz-range-progress{background:#80d7ce}
 #dynamics{margin:7px 0 0;border-top:1px solid var(--line);padding-top:7px}
-footer{position:relative;grid-column:1/-1;display:grid;grid-template-rows:minmax(0,1fr);background:#091829;grid-template-columns:clamp(212px,19vw,306px) 1fr;border-top:1px solid #253d54;min-width:0}
-#transport{margin:18px 0;border-right:1px solid var(--line);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:clamp(12px,2.3dvh,27px)}
-#keys{display:flex;align-items:center;gap:13px}
-#keys .ic svg{width:21px;height:21px}
-#play{height:48px;width:48px;border-radius:50%;color:#08252d;background:var(--mint);box-shadow:0 0 22px #56dec721}
-#play svg{width:22px;height:22px;fill:currentColor;stroke:none}
-#play:hover{background:#adfff0}
-#play:active{transform:scale(.96)}
-#speeds{display:flex;background:#061323;box-shadow:inset 0 0 0 1px #20364e;padding:3px;border-radius:8px}
-#speeds button{padding:0 clamp(8px,.73vw,14px);height:27px;font-size:13px}
-#speeds button[aria-pressed=true]{background:#193946;color:var(--mint)}
-#trace{min-height:0;min-width:0;padding:14px var(--pad) 11px;display:grid;grid-template-rows:22px minmax(0,1fr) 30px;gap:4px;min-width:0}
-#trace .row{justify-content:start;font-size:13px;color:#d3e2f2}
-#trace strong{display:flex;align-items:center;gap:7px;font-weight:550}
-#trace strong svg{color:var(--mint);height:18px}
-#trace .time{margin-left:auto;color:#8fa9c4;font-size:13px}
-.time b{color:#daeaf9;font-weight:550}
-#trace .curve{font-size:12px;border:0;color:#9cb1cc;padding:2px 8px}
-.curve i{height:2px;width:13px;background:#6c7f97;border-radius:2px}
-.curve[aria-pressed=true] i{background:#82afff}
-#plot{contain:size;min-width:0;width:100%;height:100%;min-height:0;display:block;cursor:ew-resize;touch-action:none}
-#stops{display:flex;align-items:stretch;gap:5px;min-width:0}
-#stops button{min-width:0;flex:1;font-size:12px;color:#9ab2ca;background:#112438;letter-spacing:.25px;border-radius:5px}
-#stops button:hover{color:white;background:#1b3549}
-#stops button.current{color:#79f0de;background:#143941;font-weight:550}
 dialog{color:#d8e8f8;background:#0e2134;border:1px solid #304a62;border-radius:18px;width:min(520px,94vw);max-height:86dvh;padding:25px 28px 30px;line-height:1.8;box-shadow:0 16px 100px #0007;user-select:text}
 dialog::backdrop,#shade{background:#020d1ead;backdrop-filter:blur(5px)}
 dialog h2{font-size:21px;font-weight:600}
@@ -127,55 +102,255 @@ dialog summary{cursor:pointer;font-size:13px;margin:12px 0 4px}
 dialog pre{white-space:pre-wrap;font:12px/1.5 monospace}
 #shade{position:absolute;inset:0;z-index:1}
 #panelClose{display:none}
-@media(max-height:833px){
- aside{--row:clamp(31px,4.65dvh,40px)} #moment{padding:15px 0} #explain{font-size:13px;margin-top:5px} .gates{margin-top:11px} #layers{padding-top:12px} #layers .row{margin-bottom:4px} #opacityBox{margin-bottom:2px;height:21px} #dynamics{margin-top:4px;padding-top:4px} #trace{padding-top:10px;padding-bottom:8px} #view,#labels{top:15px} .zoom{bottom:14px} .hint{bottom:22px}
+:root{--bar:clamp(54px,7.1dvh,68px);--deck:clamp(234px,33dvh,380px);--pad:clamp(15px,1.9vw,34px);--controls:clamp(57px,7.4dvh,74px);--side:clamp(260px,21.6vw,340px)}
+#app{grid-template-rows:var(--bar) minmax(0,1fr) var(--deck) var(--controls);grid-template-areas:"head head" "heart layers" "traces traces" "transport transport";min-height:610px}
+header{grid-area:head;gap:16px}#stage{grid-area:heart}aside{grid-area:layers}
+.brand small{padding:2px 5px;margin:1px 0 0 2px;background:#132c3b;color:#87c8c7;font-size:11px;line-height:1.3;letter-spacing:.1px;border-radius:4px;font-weight:550}
+#rateBox{display:flex;align-items:center;gap:9px;color:#d5e8f3}
+.pulseValue{font-size:12px;color:#a5bed6;display:flex;align-items:baseline;gap:5px}
+#rateValue{font-size:19px;font-weight:600;color:#e8faf9;min-width:32px;text-align:center}
+#view,#labels{top:16px}
+.zoom{bottom:16px}
+.hint{bottom:23px;font-size:12px}
+aside{--row:clamp(29px,calc((52.5dvh - 222px)/8),45px);padding-inline:clamp(17px,1.6vw,26px)}
+#moment{padding:clamp(12px,1.8dvh,20px) 0}
+#moment h2{font-size:clamp(20px,2.55dvh,27px)}
+#explain{font-size:13px;margin-top:6px;line-height:1.65;min-height:3.3em}
+.gates{margin-top:12px;gap:6px}
+.gates div{gap:6px}
+#layers{padding:10px 0 8px}
+#layers .row{margin:0 0 4px}
+#layers h3{font-size:15px}
+.layer{font-size:13px;gap:11px}
+.layer svg{width:18px;height:18px}
+#opacityBox{margin:0 1px 4px 29px;height:22px}
+#dynamics{margin-top:4px;padding-top:4px}
+#trace{grid-area:traces;min-width:0;min-height:0;display:grid;grid-template-rows:clamp(45px,5.9dvh,56px) minmax(0,1fr) 29px;padding:0 var(--pad);border-top:1px solid #304459;background:#0a192a}
+#ribbon,#readout,#layouts,#waveKeys,.leadTitle,.selection,#chartOptions,.legend{display:flex;align-items:center}
+#ribbon{gap:clamp(12px,1.6vw,28px);white-space:nowrap;min-width:0}
+.leadTitle{gap:8px;font-size:15px;letter-spacing:.2px}
+.leadTitle svg{color:var(--mint);width:22px}
+.seg,#speeds{border-radius:8px;background:#061321;border:1px solid var(--line);padding:3px;gap:2px}
+.seg button{gap:7px;height:26px;color:#90aac3;font-size:13px;padding:0 12px;border-radius:5px}
+.seg button svg{height:15px;width:16px;stroke-width:1.65}
+.seg button[aria-pressed=true]{background:#1b3b49;color:var(--mint);font-weight:550}
+.seg button:hover,#speeds button:hover,#chartOptions button:hover{color:#f2fdff}
+.selection{gap:9px;color:#a5c8d8;font-size:13px}
+#voltage{min-width:75px;font-size:13px;line-height:1;color:#dbe9f8}
+.choice{display:inline-flex;position:relative;align-items:center;color:#c7d9ea}
+.choice:after{content:"";position:absolute;right:10px;height:5px;width:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);pointer-events:none}
+.choice select{border-radius:7px;appearance:none;cursor:pointer;padding:0 25px 0 10px;height:30px;font:500 13px var(--family);color:inherit;background:#0f2336;border:1px solid #284056;text-align:left}
+select:focus-visible{outline:2px solid var(--mint)}
+.choice select:hover{border-color:#4b707f}
+#lead{min-width:62px;color:#7fead7;font-weight:600;background:#112f3a;border-color:#25515c}
+#chartOptions{margin-left:auto;gap:8px}
+#chartOptions button{color:#b4c9df;gap:6px;font-size:13px;padding:0 9px;min-height:30px}
+#chartOptions button svg{width:17px;height:17px}
+#chartOptions button[aria-pressed=true]{background:#173c44;color:#82f1da}
+#chartOptions #volume[aria-pressed=true]{color:#b6d0ff;background:#17314e}
+#chartOptions .ic{min-width:32px;height:32px;padding:0}
+#waveArea{position:relative;min-width:0;min-height:0}
+#plot{display:block;contain:size;position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+#tooltip{position:absolute;z-index:1;box-shadow:0 3px 15px #030e1f99;border:1px solid #3c5b73;background:#0b1a2bf2;backdrop-filter:blur(6px);border-radius:7px;font-size:12px;color:#eaf5ff;white-space:nowrap}
+#tooltip{padding:5px 9px;pointer-events:none}
+#readout{gap:18px;font-size:12px;color:#90a8c2;justify-content:space-between;position:relative}
+#layoutText{color:#abc4d6}
+.legend{gap:16px}
+#waveKeys{gap:7px;position:absolute;left:50%;transform:translateX(-50%)}
+#waveKeys button{height:22px;padding-inline:10px;font-size:12px;color:#a6bfd7}
+#waveKeys button.active{color:#ffcb75;background:#392f25}
+#waveKeys button:hover{color:#fff}
+#transport{grid-area:transport;min-width:0;display:flex;align-items:center;gap:clamp(16px,2.2vw,36px);border-top:1px solid #213548;padding:0 var(--pad);background:#0c1d2e}
+#keys,#speeds{display:flex;align-items:center}
+#keys{gap:8px}
+#keys .ic svg{width:18px;height:18px}
+#play{height:40px;width:40px;border-radius:50%;color:#072930;background:var(--mint);box-shadow:0 0 22px #56dec720}
+#play svg{width:20px;height:20px;fill:currentColor;stroke:none}
+#play:hover{background:#adfff0}
+#play:active{transform:scale(.96)}
+#speeds button{padding:0 9px;height:26px;font-size:12px;color:#a1b9d2;border-radius:5px}
+#speeds button[aria-pressed=true]{background:#1c3c48;color:var(--mint);font-weight:550}
+.time{color:#9cb2ca;font-size:13px;white-space:nowrap}
+.time b{display:inline-block;min-width:28px;text-align:right;color:#e3f5fd;font-size:15px;font-weight:550}
+#rr{display:inline-block;min-width:26px}
+#stops{flex:1;min-width:0;display:flex;align-items:center;gap:4px}
+#stops button{height:32px;flex:1;font-size:13px;color:#abc1d7;letter-spacing:.22px;border-radius:6px;background:#13283c}
+#stops button:hover{color:white;background:#233f57}
+#stops button.current{color:#80f4df;background:#154149;font-weight:550}
+#app[data-layout=list]:not(.focused){grid-template-columns:38% minmax(0,1fr);grid-template-rows:var(--bar) minmax(0,1fr) var(--controls);grid-template-areas:"head head" "heart traces" "transport transport"}
+#app[data-layout=list]:not(.focused) #trace{border:0;border-left:1px solid var(--line);padding:0 16px}
+#app[data-layout=list]:not(.focused) #ribbon{gap:10px}
+#app[data-layout=list]:not(.focused) #chartOptions button span,#app[data-layout=list]:not(.focused) .leadTitle,#app[data-layout=list]:not(.focused) #tip{display:none}
+#app[data-layout=list]:not(.focused) #chartOptions{gap:3px}
+#app[data-layout=list]:not(.focused) #waveKeys{position:static;transform:none}
+#app[data-layout=list] #panelOpen{display:flex;gap:6px;padding:0 8px}
+#app[data-layout=list] #hint{display:none}
+#app[data-layout=list] #miniPhase{display:inline-flex}
+#app[data-layout=list] aside{position:fixed;inset:0 0 0 auto;display:none;z-index:4;--row:clamp(36px,5.5dvh,48px);width:min(325px,93vw)}
+#app[data-layout=list] #panelClose{display:inline-flex;float:right;margin:-4px -6px 0 5px}
+#miniPhase{position:absolute;left:var(--pad);bottom:16px;height:39px;font-size:13px;gap:12px;padding:0 12px;background:#0a1e30eb;border:1px solid #28465b;color:var(--fg)}
+#miniPhase b{font-weight:500;color:var(--mint)}
+#shade{position:fixed;z-index:3}
+#app aside.show{display:block}
+#app.focused{grid-template-columns:1fr;grid-template-rows:var(--bar) minmax(0,1fr) var(--controls);grid-template-areas:"head" "traces" "transport"}
+#app.focused #stage,#app.focused aside,#app.focused #panelOpen,#app.focused #shade{display:none}
+#app.focused #trace{border-top:none}
+@media(max-height:870px){
+ aside{--row:clamp(26px,calc((52dvh - 190px)/8),36px)}
+ #moment{padding:10px 0}#explain{font-size:13px;margin-top:4px}.gates{margin-top:7px}
+ #layers{padding-top:7px}#layers .row{margin-bottom:1px}
+ #opacityBox{height:20px;margin-bottom:2px}#dynamics{padding-top:3px;margin-top:3px}
+ #view,#labels{top:12px}.zoom,#miniPhase{bottom:12px}.hint{bottom:20px}
+ #play{width:37px;height:37px}
 }
-@media(max-width:1080px){:root{--pad:17px;--side:250px} .gates{gap:8px} .gates div{gap:5px} .hint{font-size:12px;gap:6px} #view button{padding:0 10px} #labels,.zoom{right:16px} #explain{font-size:13px} }
-@media(max-width:930px),(max-height:650px){
- #app{grid-template-columns:1fr}
- #panelOpen{display:flex;color:#b7d8eb;padding:0 6px}
- #panelOpen[aria-expanded=true]{color:var(--mint)}
+@media(max-height:760px) and (min-width:931px){
+ :root{--side:280px}
+ aside{--row:clamp(30px,4.7dvh,37px)}
+ #other,#dynamics{display:grid;grid-template-columns:1fr 1fr;column-gap:14px}
+ #toggle-blood{grid-column:1/-1}
+ #opacityBox{margin-left:25px}
+ #dynamics{padding-top:1px;margin-top:1px}
+ .layer{gap:5px;font-size:12px}.layer svg{width:15px;height:15px}
+ .switch{width:28px;height:16px}.switch:after{width:10px;height:10px}
+ [aria-checked=true] .switch:after{transform:translateX(12px)}
+ #explain{font-size:12px}#moment{padding:10px 0}.gates{margin-top:6px}
+}
+@media(max-width:1190px){
+ :root{--pad:15px}
+ header{gap:12px}#transport{gap:14px}#keys{gap:4px}#speeds button{padding:0 7px}
+ #stops button{font-size:12px;letter-spacing:0}
+ #chartOptions{gap:5px}
+ #app[data-layout=list]:not(.focused) .seg button svg{display:none}
+ #ribbon{gap:14px}
+ .seg button{padding:0 9px}
+ #view button{padding:0 9px}.zoom,#labels{right:14px}
+ .hint{font-size:11px}
+}
+@media(max-width:1020px){
+ #chartOptions button span{display:none}#chartOptions button{padding:0 7px}
+ #transport{gap:10px}#stops{gap:2px}
+ #ribbon{gap:10px}
+ .brand small{display:none}
+}
+@media(max-width:930px),(max-height:660px){
+ #app{grid-template-columns:1fr;grid-template-areas:"head" "heart" "traces" "transport"}
+ #panelOpen{display:flex;gap:6px;padding:0 6px}
  #panelClose{display:inline-flex;float:right;margin:-6px -7px 0 3px}
- aside{position:fixed;right:0;top:0;bottom:0;width:min(314px,94vw);display:none;--row:clamp(36px,5.4dvh,48px);box-shadow:-12px 0 50px #0003}
- aside.show{display:block}
- #shade{position:fixed}
+ aside{position:fixed;inset:0 0 0 auto;width:min(314px,94vw);display:none;--row:clamp(36px,5.4dvh,48px);box-shadow:-12px 0 50px #0003;z-index:4}
  #moment{padding-top:22px}
- #miniPhase{display:inline-flex!important;position:absolute;bottom:21px;left:var(--pad);color:var(--fg);padding:5px 10px;background:#102438de;border:1px solid #2b465b}
- #miniPhase b{font-weight:500;color:var(--mint)}
- #hint{display:none}
+ #miniPhase{display:inline-flex}
+ #hint,.rhythm span,.rhythm .led{display:none}
+ #transport{gap:9px}#keys .ic{min-width:28px}#speeds button{padding:0 6px}
+ #stops{overflow-x:auto;scrollbar-width:thin}#stops button{min-width:63px;padding:0 6px}
+ #ribbon .leadTitle{display:none}
 }
-@media(max-width:760px){
- :root{--lower:195px;--bar:54px;--pad:13px}
- header{gap:11px} header .divider,header h1,.rhythm span,.rhythm .led{display:none} .brand{font-size:18px;gap:6px}.brand svg{width:27px;height:27px}
- #app{min-height:625px} .rhythm{gap:8px}.rhythm b{font-size:15px;margin:0} #full{display:none}
- footer{grid-template-columns:minmax(0,1fr);grid-template-rows:1fr 56px}
- #transport{grid-row:2;flex-direction:row;gap:12px;border:0;margin:0;justify-content:space-evenly}
- #keys{gap:4px} #play{height:38px;width:38px} #keys .ic{min-width:32px}
- #speeds button{font-size:12px;padding:0 7px}
- #trace{padding:8px 11px 0;gap:3px;grid-template-rows:22px minmax(0,1fr) 30px}
- #stops{overflow-x:auto;scrollbar-width:none;padding:0 0 2px;gap:4px}
- #stops button{min-width:62px;font-size:11px}
- #view,#labels{top:12px} #view button{font-size:12px;padding:0 8px;height:28px}
- #labels{font-size:12px;right:12px;padding:8px}
- .zoom{bottom:11px;right:12px} .zoom .ic{min-width:27px;height:27px} #scale{min-width:40px;font-size:12px}
- #miniPhase{bottom:12px;padding:6px 8px;font-size:12px}
+@media(max-width:1080px) and (orientation:portrait), (max-width:900px){
+ #app[data-layout=list]:not(.focused){grid-template-columns:1fr;grid-template-rows:var(--bar) minmax(0,1fr) minmax(420px,52dvh) var(--controls);grid-template-areas:"head" "heart" "traces" "transport"}
+ #app[data-layout=list]:not(.focused) #trace{border-top:1px solid var(--line);border-left:0}
 }
+@media(max-width:775px){
+ :root{--bar:51px;--pad:11px;--controls:86px;--deck:clamp(245px,37dvh,350px)}
+ #app{min-height:660px}
+ header{gap:5px}.brand{font-size:17px;gap:6px}.brand svg{width:26px;height:26px}
+ header .divider,header h1,#full{display:none}
+ #rateBox{gap:3px}#rateValue{font-size:15px;min-width:24px}#tools{gap:0}
+ .pulseValue{gap:2px}
+ #panelOpen,#app[data-layout=list] #panelOpen{font-size:0;gap:0;padding:0;width:30px}
+ #view button{font-size:12px;height:26px;padding:0 8px}
+ #labels{font-size:12px;padding:7px 9px}.zoom .ic{height:26px;min-width:26px}
+ #miniPhase{height:34px;font-size:12px;padding:0 9px}
+ #trace,#app[data-layout=list]:not(.focused) #trace{padding:0 var(--pad);grid-template-rows:72px minmax(0,1fr) 27px}
+ #ribbon,#app[data-layout=list]:not(.focused) #ribbon{display:grid;grid-template-columns:1fr auto;grid-template-rows:32px 32px;gap:2px 4px;align-content:center}
+ #chartOptions{grid-column:1/-1;justify-content:space-between;margin-left:0}
+ #chartOptions button{min-height:26px;height:26px}#chartOptions button svg{width:16px}
+ .choice select{font-size:12px;height:26px}
+ #lead{min-width:56px}#voltage{font-size:12px;min-width:67px}
+ .seg button{padding:0 8px;font-size:12px;height:24px}.seg button svg,#tip{display:none}
+ #layouts{width:max-content}
+ #waveKeys{position:static;transform:none;gap:0}#waveKeys button{font-size:11px;padding-inline:5px}
+ #readout{font-size:10px;gap:3px}.legend{gap:8px}
+ #transport{display:grid;grid-template-rows:44px 32px;grid-template-columns:auto 1fr auto;gap:3px;padding-bottom:4px;align-content:center}
+ #stops{grid-column:1/-1;gap:4px}#stops button{height:26px;font-size:11px}
+ #speeds{justify-self:center;gap:0}#speeds button{padding:0 6px;height:23px;font-size:11px}
+ #keys{gap:2px}#play{width:32px;height:32px}.time{font-size:11px}.time b{font-size:12px;min-width:21px}
+ #keys .ic{min-width:23px}
+ #app[data-layout=list]:not(.focused){min-height:850px;grid-template-rows:var(--bar) minmax(0,1fr) 435px var(--controls)}
+}
+@media(max-width:470px){.selection{gap:5px}.seg button{padding:0 6px}#volume span{display:none}}
+@media(max-width:365px){.brand{font-size:15px}.brand svg{width:21px}.pulseValue{font-size:10px} .time{font-size:10px}#keys .ic{min-width:20px}#speeds button{padding:0 4px}.legend #layoutText{display:none}}
+/* Keep the complete layer palette reachable above the ECG. */
+#panel{container-type:size}
+#panel #layers{--row:clamp(26px,calc((100cqh - 247px) / 8),51px)}
+#panel.show #layers{--row:clamp(36px,5.3dvh,48px)}
+#panel .layer:hover{box-shadow:none}
+#panel #dynamics .layer:last-child{margin-bottom:2px}
+@media(max-height:890px) and (min-width:931px){
+ :root{--side:clamp(280px,22vw,337px)}
+ #panel #layers{--row:clamp(27px,calc((100cqh - 227px) / 5),46px)}
+ #other,#dynamics{display:grid;grid-template-columns:1fr 1fr;column-gap:15px}
+ #toggle-blood{grid-column:1/-1}
+ #opacityBox{margin-left:25px}
+ .layer{gap:6px;font-size:12px}.layer svg{width:16px;height:16px}
+ .switch{width:28px;height:16px}.switch:after{width:10px;height:10px}
+ [aria-checked=true] .switch:after{transform:translateX(12px)}
+ #moment{padding:12px 0}.gates{margin-top:9px}
+}
+@media(max-height:760px) and (min-width:931px){
+ #panel #layers{--row:clamp(26px,calc((100cqh - 202px) / 5),38px)}
+ #moment{padding:8px 0}.gates{margin-top:6px}
+}
+@media(max-width:995px) and (min-width:901px){
+ #app[data-layout=list]:not(.focused) #ribbon{gap:6px}
+ #app[data-layout=list]:not(.focused) .seg button{padding-inline:6px}
+ #app[data-layout=list]:not(.focused) #chartOptions button{padding-inline:5px;min-width:25px}
+ #app[data-layout=list]:not(.focused) #voltage{min-width:61px;font-size:12px}
+}
+@media(min-width:776px) and (max-width:930px){
+ #stops button{min-width:0;font-size:11px;padding-inline:0;letter-spacing:0}
+ #transport{padding:0 10px;gap:8px}
+ #speeds button{padding:0 4px}
+}
+@media(min-width:776px) and (max-width:876px){
+ #app[data-layout=list]:not(.focused){grid-template-rows:var(--bar) minmax(0,1fr) min(54dvh,620px) var(--controls)}
+}
+@media(max-width:930px) and (max-height:760px) and (min-width:776px){
+ #app[data-layout=list]:not(.focused){grid-template-columns:36% minmax(0,1fr);grid-template-rows:var(--bar) minmax(0,1fr) var(--controls);grid-template-areas:"head head" "heart traces" "transport transport"}
+ #app[data-layout=list]:not(.focused) #ribbon{gap:4px}
+ #app[data-layout=list]:not(.focused) .seg button{padding-inline:5px}
+ #app[data-layout=list]:not(.focused) #voltage{display:none}
+ #app[data-layout=list]:not(.focused) #chartOptions button{padding-inline:4px;min-width:23px}
+ #app[data-layout=list]:not(.focused) #trace{padding-inline:10px}
+ #app[data-layout=list] #view button{font-size:11px;padding-inline:5px}
+ #app[data-layout=list] .zoom .ic{min-width:24px}
+ #app[data-layout=list] #miniPhase b{display:none}
+}
+#waveKeys button{border:1px solid #273e55;background:#112538;color:#bfcee0;font-size:11px;border-radius:5px;height:21px}
+#waveKeys button.active{border-color:#694c2d;color:#ffce89;background:#3b3028}
+#waveKeys button:hover{border-color:#57778d;color:white}
+#readout{position:relative}
+
+#electrical{font-size:12px;letter-spacing:.2px;color:#d9c08c;border-left:1px solid #284058;padding-left:16px}
+#app[data-layout=list] #electrical{display:none}
+@media(max-width:1190px){#electrical{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 <div id="app">
 <header>
- <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 18C-.5 6 12 1 20 10 28 1 40.5 6 36 18M7 24l13 12 12-11"/><path d="M2 20h11l4-8 5 16 4.5-10 2 2H38"/></svg>HeartScope</div>
+ <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 18C-.5 6 12 1 20 10 28 1 40.5 6 36 18M7 24l13 12 12-11"/><path d="M2 20h11l4-8 5 16 4.5-10 2 2H38"/></svg>HeartScope<small>v0.2</small></div>
  <i class="divider"></i><h1>正常心动周期</h1>
- <div class="rhythm"><i class="led"></i><span>正常窦性心律</span><b>75</b><small>bpm</small></div><i class="divider"></i>
+ <div class="rhythm"><i class="led"></i><span>正常窦性心律</span></div>
+ <div id="rateBox">
+  <div class="pulseValue"><output id="rateValue">75</output> bpm</div>
+ </div><i class="divider"></i>
  <div id="tools"><button id="panelOpen" aria-controls="panel" aria-expanded="false" class="ic" data-icon="layers">图层</button><button id="help" class="ic" title="操作说明与模型来源" data-icon="info"></button><button id="full" class="ic" title="全屏" data-icon="expand"></button></div>
 </header>
 <main id="stage" aria-label="可旋转的心脏模型">
  <canvas id="heart" tabindex="0" aria-label="心脏三维模型。拖动或按方向键旋转，滚轮缩放，双击复位"></canvas><canvas id="tags" aria-hidden="true"></canvas>
  <nav id="view" aria-label="视角"><button data-view="0" aria-pressed="true">四腔视角</button><button data-view="1" aria-pressed="false">前面观</button><button data-view="2" aria-pressed="false">后面观</button></nav>
  <button id="labels" data-icon="tag" aria-pressed="true" title="显示或隐藏解剖标注">标注</button>
- <div id="hint" class="hint"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg><span id="gestures">拖动旋转　滚轮缩放　双击复位</span></div>
+ <div id="hint" class="hint"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg><span id="gestures">拖动旋转　滚轮缩放</span></div>
  <button id="miniPhase"><span>心室射血</span><b>瓣膜状态</b></button>
  <div class="zoom"><button id="minus" class="ic" data-icon="minus" title="缩小"></button><span id="scale">100%</span><button id="plus" class="ic" data-icon="plus" title="放大"></button><i class="divider"></i><button id="home" class="ic" data-icon="center" title="重置视角"></button></div>
  <div id="empty" hidden>当前没有可见的结构 <button id="showAll">恢复图层</button></div>
@@ -197,28 +372,57 @@ dialog pre{white-space:pre-wrap;font:12px/1.5 monospace}
   <div id="dynamics"></div>
  </section>
 </aside>
-<footer>
- <div id="transport">
+<section id="trace" aria-label="12 导联心电图">
+  <div id="ribbon">
+   <div class="leadTitle"><svg viewBox="0 0 24 24"><path d="M1 12h5l4-10 4.5 20 3.5-10h5"/></svg><strong>12 导联</strong></div>
+   <div id="layouts" class="seg" role="group" aria-label="心电图布局">
+    <button data-layout="grid" aria-pressed="true" title="3 行 4 列同步对照"><svg viewBox="0 0 22 18"><rect x="1" y="1.5" width="20" height="15" rx="1"/><path d="M6 2v14M11 2v14M16 2v14M1 6.5h20M1 11.5h20"/></svg>3×4</button>
+    <button data-layout="list" aria-pressed="false" title="12 行同步波形"><svg viewBox="0 0 20 18"><path d="M1 3h18M1 7h18M1 11h18M1 15h18"/></svg>12 行</button>
+    <button data-layout="single" aria-pressed="false" title="单导联放大"><svg viewBox="0 0 22 18"><path d="M1 10h5L9 2l4 14 3-8 2 2h3"/></svg>单导联</button>
+   </div>
+   <div class="selection"><label class="choice"><select id="lead" aria-label="选择导联" title="选择导联，双击波形可放大"></select></label>
+    <span id="voltage">0.00 mV</span></div>
+   <span id="electrical" title="模拟电活动"></span>
+   <div id="chartOptions">
+    <button id="volume" aria-pressed="false" title="在选中导联上叠加相对心室容积"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M6 15c6 0 4-9 9-9s1 7 6 7"/></svg><span>心室容积</span></button>
+    <button class="ic" id="focus" title="展开心电图" data-icon="expand" aria-pressed="false"></button>
+   </div>
+  </div>
+  <div id="waveArea">
+   <canvas id="plot" role="slider" aria-label="在心电图上拖动定位，双击放大" aria-valuemin="0" aria-valuemax="800" tabindex="0"></canvas>
+   <div id="tooltip" hidden></div>
+  </div>
+  <div id="readout">
+    <div class="legend"><span id="layoutText">同步</span><span id="scaleText"></span></div>
+    <div id="waveKeys" role="group" aria-label="定位电活动">
+     <button data-wave="49" title="P 波，心房去极化">P 波</button>
+     <button data-wave="193" title="QRS 波群，心室去极化">QRS</button>
+     <button data-wave="412" title="T 波，心室复极">T 波</button>
+    </div>
+    <span id="tip">双击波形放大</span>
+  </div>
+ </section>
+ <footer id="transport">
   <div id="keys"><button id="prev" title="后退 10 毫秒" class="ic" data-icon="prev"></button><button id="play" title="暂停" data-icon="pause"></button><button id="next" title="前进 10 毫秒" class="ic" data-icon="next"></button></div>
   <div id="speeds" role="group" aria-label="播放速度"><button>0.1×</button><button>0.25×</button><button>0.5×</button><button>1×</button></div>
- </div>
- <section id="trace">
-  <div class="row"><strong><svg viewBox="0 0 24 24"><path d="M1 12h5l4-10 4.5 20 3.5-10h5"/></svg>Ⅱ 导联心电图</strong><button id="volume" class="curve" aria-pressed="false" title="叠加或隐藏相对心室容积曲线"><i></i>心室容积</button><div class="time"><b id="ms">324</b> / 800 ms</div></div>
-  <canvas id="plot" role="slider" aria-label="心动周期时间，拖动或按方向键定位" aria-valuemin="0" aria-valuemax="800" tabindex="0"></canvas>
+  <div class="time" title="当前心搏内时间和每拍时长"><b id="ms">324</b> / <span id="rr">800</span> ms</div>
   <nav id="stops" aria-label="定位到时相并暂停"></nav>
- </section>
-</footer>
+ </footer>
 </div>
 <dialog id="guide">
- <div class="row"><h2>观察一次心跳</h2><button id="close" class="ic" title="关闭" data-icon="close"></button></div>
+ <div class="row"><h2>HeartScope 使用说明</h2><button id="close" class="ic" title="关闭" data-icon="close"></button></div>
  <h3>旋转与定位</h3>
  <p>拖动旋转，滚轮或双指捏合缩放。按住 Shift 拖动、右键拖动或双指同向移动可平移。双击模型恢复四腔视角。</p>
  <p>空格播放或暂停。拖动心电图，或点击下方的时相名称即可定格。左右方向键每次移动 10 ms。选中三维画布时，方向键改为旋转。暂停时仍可调整视角和图层。</p>
+ <h3>导联与心率</h3>
+ <p>3×4 的四列共用同一时间段。点击导联名称选中，双击或双点波形放大，再双击返回。12 行视图可纵向比较。右上角的展开键可单独查看心电图，按 Esc 返回。</p>
+ <p>点击 P、QRS、T 可以跳到对应电活动。按钮跳转到示例时刻，选中导联的实际极值可能在其他时刻。将鼠标移到曲线上可读时间和电压。</p>
+ <p>电压单位为 mV。蓝色虚线表示所选导联上叠加的相对心室容积，使用独立的归一化刻度。图形随窗口自适应，不能用实体尺量取毫米数。</p>
  <h3>颜色与图层</h3>
  <ul><li>蓝色表示右心与肺动脉血流，粉红表示左心与主动脉血流。心脏表面的红色分支是冠状动脉。</li><li>金色光点标记窦房结和房室结。虚线示意心房内的传播，实线示意希氏束、左右束支及末梢分支。心肌泛金表示去极化，淡紫表示心室复极。</li><li>关闭心肌收缩可固定心脏外形，单独观察电活动、瓣膜和血流。关闭心肌与心腔可查看内层结构。标注随视角移动。</li></ul>
  <h3>模型与边界</h3>
- <p>正常窦性心律示例为 75 次/分。每个周期 800 ms，播放倍率仅改变观察速度。Ⅱ 导联、相对心室容积、心肌形变、传导路径、瓣叶及流线均为教学示意。左右心同类瓣膜按相同时刻开合，粒子只显示跨瓣血流。用于概念演示，不用于诊断。</p>
- <p>时序参考 <a href="https://cvphysiology.com/heart-disease/hd002b" target="_blank" rel="noopener">等容收缩</a>、<a href="https://cvphysiology.com/heart-disease/hd002c" target="_blank" rel="noopener">快速射血</a>及 <a href="https://openstax.org/books/anatomy-and-physiology/pages/19-3-cardiac-cycle" target="_blank" rel="noopener">OpenStax 心动周期</a>。</p>
+ <p>本版只演示正常窦性心律，75 次/分。12 导联来自参数化合成波形，肢体导联按电压关系推导。没有使用患者记录或三维躯干电场求解。相对心室容积、心肌形变、传导路径、瓣叶及流线均为教学示意。左右心同类瓣膜按相同时刻开合，粒子只显示跨瓣血流。用于概念演示，不用于诊断。</p>
+ <p>波形参考 <a href="https://ecg.utah.edu/lesson/3" target="_blank" rel="noopener">犹他大学心电图教程</a>。时序参考 <a href="https://cvphysiology.com/heart-disease/hd002b" target="_blank" rel="noopener">等容收缩</a>、<a href="https://cvphysiology.com/heart-disease/hd002c" target="_blank" rel="noopener">快速射血</a>及 <a href="https://openstax.org/books/anatomy-and-physiology/pages/19-3-cardiac-cycle" target="_blank" rel="noopener">OpenStax 心动周期</a>。</p>
  <details><summary>模型来源与开源许可</summary><p>BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International</p><p><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank" rel="noopener">BodyParts3D 4.0</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>。本作品对原始网格进行了选取、焊接、平滑、裁切、重新着色和动态形变，按原网格截面重建了连续主动脉，另行构建了瓣膜、传导与血流示意。</p><p>Three.js 0.187.0</p><pre><!--LICENSE--></pre></details>
 </dialog>
 <script>

@@ -1,5 +1,6 @@
 import {anatomy} from '@heart/anatomy'
-import {beat} from '@heart/cycle'
+import {rhythm} from '@heart/rhythm'
+import {wrap} from '@heart/signal'
 import {timeline} from '@heart/timeline'
 import {navigation,annotate} from '@heart/view'
 const $=id=>document.getElementById(id)
@@ -85,24 +86,28 @@ $('full').onclick=async()=>{
   catch{$('full').hidden=true}
 }
 document.onfullscreenchange=()=>document.fullscreenElement?setIcon($('full'),'collapse','退出全屏'):setIcon($('full'),'expand','全屏')
-let t=324,playing=false,speed=.1,then=null,request=0,model
+let t=324,playing=false,speed=.1,then=null,request=0,model,clock=rhythm(75)
 const canvas=$('heart')
 const view=navigation(canvas,invalidate)
-const labels=annotate($('tags')),drawTrace=timeline(seek,invalidate)
+const labels=annotate($('tags'))
+const trace=timeline({
+  seek,jump,change:invalidate,closePanel:()=>drawer(false),
+  focusIcon:on=>setIcon($('focus'),on?'collapse':'expand',on?'返回心脏与心电图':'展开心电图')
+})
 function invalidate(){
   if(!request&&!document.hidden)request=requestAnimationFrame(frame)
 }
 function frame(now){
   request=0
-  if(playing&&then!=null)t=(t+Math.max(0,now-then)*speed)%800
+  if(playing&&then!=null)t+=Math.max(0,now-then)*speed
   then=now
-  const s=beat(t)
-  if(model){
+  const s=clock.state(wrap(t,clock.rr))
+  if(model&&!$('app').classList.contains('focused')){
     const project=model.draw(s,opts,view)
     labels(project,opts,view)
     $('loading').hidden=true
   }
-  drawTrace(s,t)
+  trace.draw(s,t,clock)
   if(playing)invalidate()
 }
 function play(p){
@@ -110,8 +115,15 @@ function play(p){
   setIcon($('play'),p?'pause':'play',p?'暂停':'播放')
   invalidate()
 }
-function seek(ms){t=ms;play(false)}
-function step(by){seek((Math.round(t)+by+800)%800)}
+function seek(ms){
+  t=ms
+  play(false)
+}
+function jump(ref){
+  const origin=t-wrap(t,clock.rr)
+  seek(origin+clock.fromRef(ref))
+}
+function step(by){seek(t+by)}
 $('play').onclick=()=>play(!playing)
 $('prev').onclick=()=>step(-10);$('next').onclick=()=>step(10)
 const rates=[...document.querySelectorAll('#speeds button')]
@@ -121,14 +133,18 @@ function setRate(b){
   then=null
 }
 rates.forEach(b=>b.onclick=()=>setRate(b));setRate(rates[0])
+let tabNavigation=false
+document.addEventListener('pointerdown',()=>tabNavigation=false)
 document.addEventListener('keydown',e=>{
+  if(e.key==='Tab')tabNavigation=true
   if(guide.open)return
-  if(e.key==='Escape'){drawer(false);return}
-  if(e.target.tagName==='INPUT'||e.altKey||e.metaKey||e.ctrlKey)return
-  if(e.code==='Space'&&!e.repeat&&!(e.target.tagName==='BUTTON'&&e.target.matches(':focus-visible')&&e.target.id!=='play')){e.preventDefault();play(!playing)}
+  if(e.key==='Escape'){if(panel.classList.contains('show'))drawer(false);else trace.escape();return}
+  if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT'||e.altKey||e.metaKey||e.ctrlKey)return
+  if(e.code==='Space'&&!(e.target.tagName==='BUTTON'&&tabNavigation&&e.target.id!=='play')){e.preventDefault();if(!e.repeat)play(!playing)}
+  if(e.target===$('plot')&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();trace.selectNext(e.key==='ArrowDown'?1:-1)}
   if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
     e.preventDefault()
-    if(e.key==='Home'||e.key==='End')seek(e.key==='Home'?0:800)
+    if(e.key==='Home'||e.key==='End')seek(t-wrap(t,clock.rr)+(e.key==='Home'?0:clock.rr-.001))
     else step(e.key==='ArrowLeft'?-10:10)
   }
 })
@@ -141,7 +157,7 @@ canvas.addEventListener('webglcontextlost',e=>{
 })
 canvas.addEventListener('webglcontextrestored',()=>{invalidate()})
 function resize(){
-  if(model)model.resize(canvas.clientWidth,canvas.clientHeight)
+  if(model&&canvas.clientWidth&&canvas.clientHeight)model.resize(canvas.clientWidth,canvas.clientHeight)
   invalidate()
 }
 try{

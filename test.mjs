@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import * as T from 'three'
-import {beat,ecg,deform} from './cycle.mjs'
+import {voltages} from './leads.mjs'
+import {beat,deform} from './cycle.mjs'
 import {makeElectric} from './electric.mjs'
 import {makeFlow} from './flow.mjs'
 
@@ -20,7 +21,7 @@ let fill=0,eject=0,iso=0,active=0
 for(let i=0;i<80000;i++){
   const ms=i/100,s=beat(ms),r=beat(ms+800)
   assert(Math.abs(s.k-r.k)<1e-10)
-  assert(Number.isFinite(ecg(ms)))
+  assert(voltages(ms).every(Number.isFinite))
   assert(s.V>=0&&s.V<=1&&s.av>=0&&s.av<=1&&s.sl>=0&&s.sl<=1)
   assert(!(s.av&&s.sl))
   if(s.iflux>0)assert(s.av>0&&s.sl===0&&s.oflux===0)
