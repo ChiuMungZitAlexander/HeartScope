@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test.mjs && node test-rhythm.mjs && node test-leads.mjs",
+    "test": "node test.mjs && node test-rhythm.mjs && node test-leads.mjs && node test-ecg.mjs",
     "mesh": "node prepare.mjs"
   },
   "dependencies": {
