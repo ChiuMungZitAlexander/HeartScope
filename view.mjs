@@ -106,7 +106,7 @@ export function navigation(canvas,change){
   $('plus').onclick=()=>zoom(1.2)
   $('minus').onclick=()=>zoom(1/1.2)
   buttons.forEach((b,i)=>b.onclick=()=>reset(i))
-  if(matchMedia('(pointer: coarse)').matches)$('gestures').textContent='拖动旋转　双指缩放　双击复位'
+  if(matchMedia('(pointer: coarse)').matches)$('gestures').textContent='轻点标注定位　拖动旋转　双指缩放'
   return view
 }
 const chambers=[
@@ -118,7 +118,31 @@ const valves=[
  ['肺动脉瓣','PV',[648,552,244,3],0],['主动脉瓣','AV',[688,506,78,3],1]
 ]
 const nodes=[['窦房结','SA',[474,289,128],2],['房室结','AV',[609,516,-57],2]]
-export function annotate(canvas){
+export function annotate(canvas,jump){
+  const target={RA:40,LA:78,RV:214,LV:214,SA:4,AV:116,MV:622,TV:622,PV:324}
+  const clicks=[]
+  const heart=$('heart')
+  function hit(e){
+    const r=heart.getBoundingClientRect()
+    const x=e.clientX-r.left,y=e.clientY-r.top
+    return clicks.find(c=>Math.abs(c.x-x)<c.w&&Math.abs(c.y-y)<c.h)
+  }
+  let down=null
+  heart.addEventListener('pointermove',e=>{
+    if(e.buttons){if(down&&Math.hypot(e.clientX-down.originX,e.clientY-down.originY)>6)down=null;return}
+    const part=hit(e)
+    heart.style.cursor=part?'pointer':''
+    heart.title=part?'点击'+part.name+'标注定位心动时相':''
+  })
+  heart.addEventListener('pointerdown',e=>{
+    const part=hit(e)
+    down=e.isPrimary&&e.button===0&&part?{...part,originX:e.clientX,originY:e.clientY}:null
+  })
+  heart.addEventListener('pointerup',e=>{
+    if(down&&down.abbr===hit(e)?.abbr)jump(down.ref)
+    down=null
+  })
+  heart.addEventListener('pointercancel',()=>down=null)
   const g=canvas.getContext('2d')
   return function draw(project,opts,view){
     const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1)
@@ -126,7 +150,7 @@ export function annotate(canvas){
       canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)
       g.setTransform(dpr,0,0,dpr,0,0)
     }
-    g.clearRect(0,0,w,h)
+    clicks.length=0;g.clearRect(0,0,w,h)
     if(!opts.labels)return
     const labels=opts.wall||opts.cavity?chambers:opts.valves?valves:opts.electric?nodes:[]
     const cx=w/2+view.dx
@@ -146,6 +170,8 @@ export function annotate(canvas){
         prev=ty
         const gap=(tx-x)*dir
         if(gap<8)continue
+        const ref=name==='主动脉瓣'?324:target[abbr]
+        clicks.push({name,abbr,x:tx+dir*size*name.length*.5,y:ty+5,w:size*name.length*.5+9,h:21,ref})
         g.save()
         g.shadowColor='#041322';g.shadowBlur=4
         g.lineWidth=1

@@ -107,7 +107,7 @@ $('slower').onclick=()=>setBPM(clock.bpm-1)
 $('faster').onclick=()=>setBPM(clock.bpm+1)
 const canvas=$('heart')
 const view=navigation(canvas,invalidate)
-const labels=annotate($('tags'))
+const labels=annotate($('tags'),jump)
 const trace=timeline({
   seek,jump,change:invalidate,isPlaying:()=>playing,pause:()=>play(false),closePanel:()=>drawer(false),
   focusIcon:on=>setIcon($('focus'),on?'collapse':'expand',on?'返回心脏与心电图':'展开心电图')

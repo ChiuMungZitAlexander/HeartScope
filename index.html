@@ -372,10 +372,10 @@ select:focus-visible{outline:2px solid var(--mint)}
  <div id="tools"><button id="panelOpen" aria-controls="panel" aria-expanded="false" class="ic" data-icon="layers">图层</button><button id="help" class="ic" title="操作说明与模型来源" data-icon="info"></button><button id="full" class="ic" title="全屏" data-icon="expand"></button></div>
 </header>
 <main id="stage" aria-label="可旋转的心脏模型">
- <canvas id="heart" tabindex="0" aria-label="心脏三维模型。拖动或按方向键旋转，滚轮缩放，双击复位"></canvas><canvas id="tags" aria-hidden="true"></canvas>
+ <canvas id="heart" tabindex="0" aria-label="心脏三维模型。点击标注定位，拖动或按方向键旋转，滚轮缩放，双击复位"></canvas><canvas id="tags" aria-hidden="true"></canvas>
  <nav id="view" aria-label="视角"><button data-view="0" aria-pressed="true">四腔视角</button><button data-view="1" aria-pressed="false">前面观</button><button data-view="2" aria-pressed="false">后面观</button></nav>
  <button id="labels" data-icon="tag" aria-pressed="true" title="显示或隐藏解剖标注">标注</button>
- <div id="hint" class="hint"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg><span id="gestures">拖动旋转　滚轮缩放</span></div>
+ <div id="hint" class="hint"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg><span id="gestures">点击标注定位　拖动旋转　滚轮缩放</span></div>
  <button id="miniPhase"><span>心室射血</span><b>瓣膜状态</b></button>
  <div class="zoom"><button id="minus" class="ic" data-icon="minus" title="缩小"></button><span id="scale">100%</span><button id="plus" class="ic" data-icon="plus" title="放大"></button><i class="divider"></i><button id="home" class="ic" data-icon="center" title="重置视角"></button></div>
  <div id="empty" hidden>当前没有可见的结构 <button id="showAll">恢复图层</button></div>
@@ -451,7 +451,7 @@ select:focus-visible{outline:2px solid var(--mint)}
  <p>拖动上方滑杆或点加减号可改变模拟心率。下方的播放倍率只改变观察速度。切换心率会保留当前心动时相，更新每拍时长和波形。</p>
  <p>3×4 的四列共用同一时间段。点击导联名称选中，双击或双点波形放大，再双击返回。12 行视图可纵向比较。右上角的展开键可单独查看心电图，按 Esc 返回。</p>
  <p>固定模式显示完整波形。扫描模式加亮已扫过的部分。滚动模式将波形向左移动，暂停后可在当前窗口中定位。切换单拍、2.5 秒、5 秒或 10 秒可调整显示范围。</p>
- <p>点击 P、QRS、T 可以跳到对应电活动。按钮跳转到示例时刻，选中导联的实际极值可能在其他时刻。将鼠标移到曲线上可读时间和电压。点击测量后，在一条导联上拖出区间或依次点两次，读取时间差和电压差的绝对值。按 Esc 或再次点击测量退出。</p>
+ <p>点击 P、QRS、T 或模型上的房室标注可以跳到对应电活动。标注跳转到示例时刻，选中导联的实际极值可能在其他时刻。将鼠标移到曲线上可读时间和电压。点击测量后，在一条导联上拖出区间或依次点两次，读取时间差和电压差的绝对值。按 Esc 或再次点击测量退出。</p>
  <p>电压单位为 mV。蓝色虚线表示所选导联上叠加的相对心室容积，使用独立的归一化刻度。图形随窗口自适应，不能用实体尺量取毫米数。</p>
  <h3>颜色与图层</h3>
  <ul><li>蓝色表示右心与肺动脉血流，粉红表示左心与主动脉血流。心脏表面的红色分支是冠状动脉。</li><li>金色光点标记窦房结和房室结。虚线示意心房内的传播，实线示意希氏束、左右束支及末梢分支。心肌泛金表示去极化，淡紫表示心室复极。</li><li>关闭心肌收缩可固定心脏外形，单独观察电活动、瓣膜和血流。关闭心肌与心腔可查看内层结构。标注随视角移动。</li></ul>
