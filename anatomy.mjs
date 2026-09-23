@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {makeFlow} from '@heart/flow'
 import {makeElectric} from '@heart/electric'
 import {deform} from '@heart/cycle'
 
@@ -167,7 +168,7 @@ export function anatomy(canvas,data){
   camera.updateMatrixWorld()
   const rig=new T.Group(),overlay=new T.Scene()
   overlay.add(rig)
-  const electric=makeElectric(T,rig,point)
+  const electric=makeElectric(T,rig,point),flow=makeFlow(T,rig,point)
   const u={ms:{value:0},A:{value:0},k:{value:0},ten:{value:0},early:{value:0},excitement:{value:1}}
   const mat=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:u,side:T.DoubleSide})
   const cu={onLayer:{value:new T.Vector4()},opacity:{value:.56}}
@@ -221,7 +222,9 @@ export function anatomy(canvas,data){
     renderer.setRenderTarget(null)
     renderer.clear()
     renderer.render(flat,camera)
+    flow.valves.visible=opts.valves
     electric.electric.visible=opts.electric
+    if(opts.valves)flow.update(opts.motion?state:{...state,k:0},move)
     if(opts.electric)electric.update(state,move)
     renderer.render(overlay,camera)
     return (coords)=>{
