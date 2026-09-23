@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {makeElectric} from '@heart/electric'
 import {deform} from '@heart/cycle'
 
 const vertexShader=`
@@ -54,11 +55,12 @@ void main(){
   gl_Position=projectionMatrix*mv;
 }`
 const fragmentShader=`
-uniform float ten, A;
+uniform float ms, excitement, ten, A;
 varying vec3 norm,origin;
 varying float trim;
 varying float kind,depth;
 float sat(float x){return clamp(x,0.,1.);}
+float wave(float age,float width){float x=age/width;return exp(-x*x);}
 void main(){
   vec3 n=normalize(norm);
   if(!gl_FrontFacing)n=-n;
@@ -87,6 +89,19 @@ void main(){
   }else{
     c=vec3(.98,.22,.19)*(.54+.47*key)+vec3(1.,.72,.59)*(.33*spec+.095*glow+.07*rim);
     if(kind>9.5)c*=.83;
+  }
+  if(kind<6.5&&excitement>.5){
+    bool atr=(kind>.5&&kind<2.5)||kind>4.5;
+    float y=clamp((origin.y-580.)/300.,0.,1.);
+    float sep=1.-smoothstep(36.,120.,abs(origin.x-(650.+38.*y)));
+    float ventricularLag=mix(245.-35.*y,174.+32.*y,sep)+.025*abs(origin.z);
+    float lag=atr?min(102.,distance(origin,vec3(474.,289.,128.))*.183)
+                 :ventricularLag;
+    float activeWave=wave(ms-lag,atr?18.:20.)*smoothstep(-10.,2.,ms-lag);
+    float recover=atr?0.:wave(ms-381.-(origin.y-555.)*.145,31.);
+    float f=kind<2.5?1.:.46;
+    c=mix(c,vec3(1.,.73,.28),.65*f*activeWave);
+    c=mix(c,vec3(.77,.66,1.),.36*recover*f);
   }
   gl_FragColor=vec4(c,clamp(.5+depth/1600.,.015,.99));
 }`
@@ -152,7 +167,8 @@ export function anatomy(canvas,data){
   camera.updateMatrixWorld()
   const rig=new T.Group(),overlay=new T.Scene()
   overlay.add(rig)
-  const u={A:{value:0},k:{value:0},ten:{value:0},early:{value:0}}
+  const electric=makeElectric(T,rig,point)
+  const u={ms:{value:0},A:{value:0},k:{value:0},ten:{value:0},early:{value:0},excitement:{value:1}}
   const mat=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:u,side:T.DoubleSide})
   const cu={onLayer:{value:new T.Vector4()},opacity:{value:.56}}
   const layers=['wall','cavity','vessels','coronary'].map((name,i)=>{
@@ -186,6 +202,8 @@ export function anatomy(canvas,data){
     const shape=opts.motion?state:rest
     const move=(x,y,z,type=0)=>point(...deform(x,y,z,type,shape))
     for(const k of ['k','A','ten','early'])u[k].value=shape[k]
+    u.ms.value=state.t
+    u.excitement.value=Number(opts.electric)
     cu.opacity.value=opts.opacity
     camera.zoom=view.zoom
     camera.updateProjectionMatrix()
@@ -203,6 +221,8 @@ export function anatomy(canvas,data){
     renderer.setRenderTarget(null)
     renderer.clear()
     renderer.render(flat,camera)
+    electric.electric.visible=opts.electric
+    if(opts.electric)electric.update(state,move)
     renderer.render(overlay,camera)
     return (coords)=>{
       const p=move(...coords).applyMatrix4(rig.matrixWorld).project(camera)

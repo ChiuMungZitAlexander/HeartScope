@@ -1,0 +1,213 @@
+// Hand-fit teaching paths. Knot coordinates use geo.h's oblique frame, in
+// model units (5.97 per mm). The fourth component is arrival time in ms.
+// Atrial dotted lines illustrate spread through the atrial myocardium.
+// The paths and the displayed diameters are schematic.
+export function makeElectric(THREE, root, point) {
+  const electric = new THREE.Group();
+  electric.name = '电传导';
+  root.add(electric);
+
+  const SA = [474,289,128,0], AV = [609,516,-57,78];
+  const his = [631,573,28,160], bif = [667,591,27,166];
+  const rv = [582,868,27,203], lv = [762,907,0,203];
+  const rp = [513,851,-11,213], ra = [632,936,-1,216];
+  const rf = [536,843,142,216], rw = [465,777,112,232];
+  const lp = [790,820,-106,203], lf = [854,899,-10,214];
+  const la = [714,843,122,217], lm = [898,755,115,231];
+
+  // A single strip batch with a soft glow. Every knot and intermediate
+  // sample has a 3D rest position, so zoom and rotation work at any time.
+  const samples = [], attrs = [], faces = [];
+  function path(knots, diameter, {dotted=false, tip=false}={}) {
+    const nodes = knots.map(([x,y,z]) => new THREE.Vector3(x,y,z));
+    const curve = new THREE.CatmullRomCurve3(nodes);
+    let distance = 0, prev = nodes[0];
+    const start = samples.length;
+    for(let i=1; i<nodes.length; ++i) {
+      const count = Math.max(4, Math.ceil(nodes[i-1].distanceTo(nodes[i]) / 6));
+      for(let j=(i===1 ? 0 : 1); j<=count; ++j) {
+        const t = j/count, u = (i-1+t) / (nodes.length-1);
+        const p = curve.getPoint(u);
+        const ms = knots[i-1][3]*(1-t) + knots[i][3]*t;
+        distance += p.distanceTo(prev);
+        const width = diameter * (tip ? 1-.69*u**2 : 1-.1*u);
+        const n = samples.length*2;
+        if (n > 2*start) faces.push(n-2,n-1,n, n,n-1,n+1);
+        samples.push({x:p.x,y:p.y,z:p.z,first:n===2*start,last:false});
+        attrs.push(-width, ms, distance, +dotted, width, ms, distance, +dotted);
+        prev = p;
+      }
+    }
+    samples[samples.length-1].last = true;
+  }
+  path([SA,[471,363,139,14],[468,433,148,26],[485,462,187,35],
+        [523,470,204,42],[550,478,154,51],[558,483,82,60],
+        [565,487,25,67],[580,490,3,70],[598,500,-25,74],AV],4.7,{dotted:true});
+  path([SA,[510,339,158,16],[560,338,166,26],[599,343,136,35],
+        [635,344,55,49],[656,353,38,54],[718,384,94,69],
+        [809,402,129,84],[856,452,137,94]],4.5,{dotted:true,tip:true});
+
+  // The AV node stays illuminated during the delay. Both bundle branches
+  // share the distal His landmark and the same activation clock.
+  path([[...AV.slice(0,3),126],[632,530,-12,143],his],6.5);
+  path([his,[636,628,12,168],[647,689,13,176],[656,741,12,184],
+        [616,813,23,195],rv],5.5);
+  path([his,bif,[678,613,39,169],[692,686,33,178],
+        [718,803,21,191],[742,858,2,197],lv],5.5);
+  path([bif,[677,605,-9,171],[686,613,-60,177],[698,662,-97,182],
+        [742,766,-114,195],lp],3.9);
+
+  // Free-wall, apical and anterior arborization on different depth planes.
+  const end = (knots,d) => path(knots,d,{tip:true});
+  end([rv,[568,895,3,207],[536,869,-20,210],rp,
+       [461,800,1,224],[437,735,78,236],[423,680,75,245]],4.5);
+  end([rp,[504,821,-60,217],[468,749,-93,229],[459,679,-138,243]],3.1);
+  end([rv,[561,886,82,209],rf,rw,[447,704,127,245]],4.1);
+  end([rf,[515,799,178,222],[524,731,224,232],[539,690,246,242]],3.0);
+  end([rw,[477,744,163,239],[487,712,192,245]],2.6);
+  end([rv,[578,904,15,209],[598,925,7,212],ra,[674,949,-22,225],[718,947,-35,237]],4.0);
+  end([ra,[653,926,-48,221],[655,892,-82,229],[635,854,-111,241]],3.1);
+  end([lv,[811,916,-24,209],lf,[915,820,-12,227],[932,746,40,237],[929,671,28,245]],4.6);
+  end([lf,[861,873,-63,220],[876,793,-106,230],[874,753,-123,240]],2.9);
+  end([lv,[730,901,69,211],la,[723,766,147,229],[751,698,160,244]],4.1);
+  end([la,[733,812,167,223],[766,770,190,229],[770,718,186,236],[764,659,167,245]],2.9);
+  end([lv,[764,925,18,205],[781,957,41,208],[794,954,61,210],
+       [803,939,101,213],[811,916,119,215],[839,853,139,221],lm,[891,685,135,243]],3.8);
+  end([lm,[848,745,165,238],[831,694,174,245]],2.6);
+  end([lp,[850,811,-115,214],[897,777,-87,224],[911,703,-96,238]],3.6);
+  end([lp,[768,757,-135,214],[745,688,-165,229],[749,632,-163,241]],3.2);
+  end([lp,[809,769,-147,214],[835,688,-159,231],[847,646,-155,241]],3.3);
+
+  const geometry = new THREE.BufferGeometry();
+  function dynamicAttr() {
+    return new THREE.BufferAttribute(new Float32Array(samples.length*6),3)
+      .setUsage(THREE.DynamicDrawUsage);
+  }
+  const position = dynamicAttr(), tangent = dynamicAttr();
+  geometry.setIndex(faces);
+  geometry.setAttribute('position',position);
+  geometry.setAttribute('direction3',tangent);
+  geometry.setAttribute('lineData',new THREE.Float32BufferAttribute(attrs,4));
+  const time = {value:0};
+  const mat = new THREE.ShaderMaterial({
+    uniforms:{ms:time},
+    transparent:true, depthWrite:false, side:THREE.DoubleSide,
+    forceSinglePass:true, toneMapped:false,
+    vertexShader:`
+      attribute vec3 direction3;
+      attribute vec4 lineData;
+      varying vec4 info;
+      varying float dotted;
+      void main() {
+        vec4 p = modelViewMatrix * vec4(position,1.);
+        vec3 d = mat3(modelViewMatrix) * direction3;
+        vec2 dir = d.xy;
+        if(projectionMatrix[2][3] < 0.) dir -= p.xy*(d.z / p.z);
+        vec2 side = vec2(-dir.y,dir.x) / max(length(dir),.00001);
+        float radius = abs(lineData.x)*.5;
+        float offset = sign(lineData.x)*(6. + 4.*radius);
+        p.xy += side*offset*length(modelViewMatrix[0].xyz);
+        info = vec4(offset, radius, lineData.y, lineData.z);
+        dotted = lineData.w;
+        gl_Position = projectionMatrix*p;
+      }`,
+    fragmentShader:`
+      uniform float ms;
+      varying vec4 info;
+      varying float dotted;
+      void main() {
+        float r = abs(info.x);
+        float rad = info.y;
+        float age = ms-info.z;
+        float pulse = smoothstep(-1.,.5,age) * (1.-smoothstep(3.,35.,age));
+        float head = 1.-smoothstep(0.,3.,abs(age));
+        float aa = clamp(.62*fwidth(info.x),.12,2.4);
+        float width = rad*(1.+.38*pulse+.48*head);
+        float core = 1.-smoothstep(width-aa,width+aa,r);
+        float dash = 1.-smoothstep(2.6,4.5,abs(mod(info.w+8.,16.)-8.));
+        float mask = mix(1.,mix(dash,1.,pulse),dotted);
+        float edge = 1.-smoothstep(width,width+aa+1.45,r);
+        float halo = exp(-.98*r*r / ((rad+1.)*(rad+1.)*4.));
+        float illumination = max(head,pulse);
+        float body = core*mask;
+        float under = max(.31*edge*mask, halo*(.04+.48*illumination));
+        float alpha = mix(under,.72+.28*illumination,body);
+        vec3 base = mix(vec3(.22,.043,.003),vec3(1.,.30,.016),illumination);
+        vec3 gold = mix(vec3(1.,.51,.084),vec3(1.,.91,.35),illumination);
+        gold = mix(gold,vec3(1.,1.,.85),head);
+        gl_FragColor = vec4(mix(base,gold,smoothstep(0.,.8,body)),alpha);
+        #include <colorspace_fragment>
+      }`
+  });
+  const fibers = new THREE.Mesh(geometry,mat);
+  fibers.name = '心房传播、希氏束与浦肯野纤维';
+  fibers.frustumCulled = false;
+  fibers.renderOrder = 30;
+  electric.add(fibers);
+
+  const quad = new THREE.PlaneGeometry(2,2);
+  function addNode(name,knot,radius) {
+    const material = new THREE.ShaderMaterial({
+      uniforms:{radius:{value:radius},power:{value:0}},
+      transparent:true,depthWrite:false,toneMapped:false,
+      vertexShader:`
+        varying vec2 local;
+        uniform float radius;
+        void main() {
+          vec4 p = modelViewMatrix * vec4(0.,0.,0.,1.);
+          local = position.xy*6.;
+          p.xy += local*radius*length(modelViewMatrix[0].xyz);
+          gl_Position = projectionMatrix*p;
+        }`,
+      fragmentShader:`
+        varying vec2 local;
+        uniform float power;
+        void main() {
+          float d = length(local)/(1.+.23*power);
+          float aa = clamp(.5*fwidth(d),.012,.28);
+          float body = 1.-smoothstep(1.-aa,1.+aa,d);
+          float glow = exp(-d*d*(.47-.23*power))*(.48+.46*power);
+          vec3 c = mix(vec3(1.,.27,.006),vec3(1.,.66,.092),body);
+          float core = 1.-smoothstep(.64-aa,.64+aa,d);
+          c = mix(c,vec3(1.,.83,.37),core);
+          c = mix(c,vec3(1.,1.,.95),core*power);
+          gl_FragColor = vec4(c,mix(glow,1.,body));
+          #include <colorspace_fragment>
+        }`
+    });
+    const node = new THREE.Mesh(quad,material);
+    node.name = name;
+    node.renderOrder = 32;
+    node.frustumCulled = false;
+    electric.add(node);
+    return (move,power) => {
+      node.position.copy(move(knot[0],knot[1],knot[2]));
+      material.uniforms.power.value = power;
+    };
+  }
+  const sa = addNode('窦房结',SA,9.8);
+  const av = addNode('房室结',AV,8.5);
+
+  function ramp(a,b,t) {
+    const x = Math.min(1,Math.max(0,(t-a)/(b-a)));
+    return x*x*(3-2*x);
+  }
+  const diff = new THREE.Vector3();
+  function update(s,move=point) {
+    const t = time.value = s.t;
+    sa(move,1-ramp(5,62,t)+ramp(790,800,t));
+    av(move,ramp(71,82,t)*(1-ramp(127,158,t)));
+    for(const p of samples) p.current = move(p.x,p.y,p.z);
+    for(let i=0;i<samples.length;i++) {
+      const p = samples[i];
+      diff.subVectors((p.last?p:samples[i+1]).current,(p.first?p:samples[i-1]).current);
+      for(let j=i*2;j<i*2+2;j++) {
+        p.current.toArray(position.array,3*j);
+        diff.toArray(tangent.array,3*j);
+      }
+    }
+    position.needsUpdate = tangent.needsUpdate = true;
+  }
+  update({t:0});
+  return {electric,update};
+}
