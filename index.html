@@ -16,7 +16,7 @@ button:hover{background:#91c8ff13;color:white}
 button:focus-visible,input:focus-visible,[tabindex]:focus-visible,a:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;flex-shrink:0;display:block}
 h1,h2,h3,p{margin:0} h1,h2,h3{font-weight:600}
-#app{height:100vh;height:100dvh;min-height:590px;display:grid;grid-template-rows:var(--bar) minmax(0,1fr);grid-template-columns:minmax(0,1fr) var(--side);overflow:hidden}
+#app{height:100vh;height:100dvh;min-height:590px;display:grid;grid-template-rows:var(--bar) minmax(0,1fr) var(--lower);grid-template-columns:minmax(0,1fr) var(--side);overflow:hidden}
 header{grid-column:1/-1;display:flex;align-items:center;padding:0 var(--pad);border-bottom:1px solid var(--line);gap:20px;background:#091726}
 .brand{display:flex;align-items:center;gap:10px;font-size:22px;letter-spacing:-.8px;font-weight:650;line-height:1}
 .brand svg{color:var(--mint);width:34px;height:34px;stroke-width:2.5}
@@ -90,6 +90,25 @@ aside{background:#0b1a2b;border-left:1px solid var(--line);padding:0 clamp(18px,
 #opacity::-moz-range-thumb{width:12px;height:12px;background:#dafffa;border:none;border-radius:50%}
 #opacity::-moz-range-progress{background:#80d7ce}
 #dynamics{margin:7px 0 0;border-top:1px solid var(--line);padding-top:7px}
+footer{position:relative;grid-column:1/-1;display:grid;grid-template-rows:minmax(0,1fr);background:#091829;grid-template-columns:clamp(212px,19vw,306px) 1fr;border-top:1px solid #253d54;min-width:0}
+#transport{margin:18px 0;border-right:1px solid var(--line);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:clamp(12px,2.3dvh,27px)}
+#keys{display:flex;align-items:center;gap:13px}
+#keys .ic svg{width:21px;height:21px}
+#play{height:48px;width:48px;border-radius:50%;color:#08252d;background:var(--mint);box-shadow:0 0 22px #56dec721}
+#play svg{width:22px;height:22px;fill:currentColor;stroke:none}
+#play:hover{background:#adfff0}
+#play:active{transform:scale(.96)}
+#speeds{display:flex;background:#061323;box-shadow:inset 0 0 0 1px #20364e;padding:3px;border-radius:8px}
+#speeds button{padding:0 clamp(8px,.73vw,14px);height:27px;font-size:13px}
+#speeds button[aria-pressed=true]{background:#193946;color:var(--mint)}
+#trace{min-height:0;min-width:0;padding:14px var(--pad) 11px;display:grid;grid-template-rows:1fr 42px;gap:4px;min-width:0}
+#trace .row{justify-content:start;font-size:13px;color:#d3e2f2}
+#trace .time{margin-left:auto;color:#8fa9c4;font-size:13px}
+.time b{color:#daeaf9;font-weight:550}
+#stops{display:flex;align-items:stretch;gap:5px;min-width:0}
+#stops button{min-width:0;flex:1;font-size:12px;color:#9ab2ca;background:#112438;letter-spacing:.25px;border-radius:5px}
+#stops button:hover{color:white;background:#1b3549}
+#stops button.current{color:#79f0de;background:#143941;font-weight:550}
 dialog{color:#d8e8f8;background:#0e2134;border:1px solid #304a62;border-radius:18px;width:min(520px,94vw);max-height:86dvh;padding:25px 28px 30px;line-height:1.8;box-shadow:0 16px 100px #0007;user-select:text}
 dialog::backdrop,#shade{background:#020d1ead;backdrop-filter:blur(5px)}
 dialog h2{font-size:21px;font-weight:600}
@@ -123,6 +142,13 @@ dialog pre{white-space:pre-wrap;font:12px/1.5 monospace}
  :root{--lower:195px;--bar:54px;--pad:13px}
  header{gap:11px} header .divider,header h1,.rhythm span,.rhythm .led{display:none} .brand{font-size:18px;gap:6px}.brand svg{width:27px;height:27px}
  #app{min-height:625px} .rhythm{gap:8px}.rhythm b{font-size:15px;margin:0} #full{display:none}
+ footer{grid-template-columns:minmax(0,1fr);grid-template-rows:1fr 56px}
+ #transport{grid-row:2;flex-direction:row;gap:12px;border:0;margin:0;justify-content:space-evenly}
+ #keys{gap:4px} #play{height:38px;width:38px} #keys .ic{min-width:32px}
+ #speeds button{font-size:12px;padding:0 7px}
+ #trace{padding:8px 11px 0;gap:3px;grid-template-rows:1fr 42px}
+ #stops{overflow-x:auto;scrollbar-width:none;padding:0 0 2px;gap:4px}
+ #stops button{min-width:62px;font-size:11px}
  #view,#labels{top:12px} #view button{font-size:12px;padding:0 8px;height:28px}
  #labels{font-size:12px;right:12px;padding:8px}
  .zoom{bottom:11px;right:12px} .zoom .ic{min-width:27px;height:27px} #scale{min-width:40px;font-size:12px}
@@ -154,7 +180,7 @@ dialog pre{white-space:pre-wrap;font:12px/1.5 monospace}
  <section id="moment">
  <button id="panelClose" class="ic" title="关闭图层" data-icon="close"></button>
  <div class="row"><h2 id="phase">心室射血</h2><span id="elapsed">324 ms</span></div>
- <p id="explain">右心室向肺动脉射血，左心室向主动脉射血。</p>
+ <p id="explain"></p>
  <div class="gates"><div title="二尖瓣与三尖瓣"><span>房室瓣</span><b id="av">关闭</b></div><div title="主动脉瓣与肺动脉瓣"><span>半月瓣</span><b id="sl" class="open">开放</b></div></div>
  </section>
  <section id="layers">
@@ -165,15 +191,26 @@ dialog pre{white-space:pre-wrap;font:12px/1.5 monospace}
   <div id="dynamics"></div>
  </section>
 </aside>
+<footer>
+ <div id="transport">
+  <div id="keys"><button id="prev" title="后退 10 毫秒" class="ic" data-icon="prev"></button><button id="play" title="暂停" data-icon="pause"></button><button id="next" title="前进 10 毫秒" class="ic" data-icon="next"></button></div>
+  <div id="speeds" role="group" aria-label="播放速度"><button>0.1×</button><button>0.25×</button><button>0.5×</button><button>1×</button></div>
+ </div>
+ <section id="trace">
+  <div class="row"><strong>心动时相</strong><div class="time"><b id="ms">324</b> / 800 ms</div></div>
+  <nav id="stops" aria-label="定位到时相并暂停"></nav>
+ </section>
+</footer>
 </div>
 <dialog id="guide">
  <div class="row"><h2>观察一次心跳</h2><button id="close" class="ic" title="关闭" data-icon="close"></button></div>
  <h3>旋转与定位</h3>
  <p>拖动旋转，滚轮或双指捏合缩放。按住 Shift 拖动、右键拖动或双指同向移动可平移。双击模型恢复四腔视角。</p>
+ <p>空格播放或暂停。点击下方的时相名称即可定格。左右方向键每次移动 10 ms。选中三维画布时，方向键改为旋转。暂停时仍可调整视角和图层。</p>
  <h3>颜色与图层</h3>
  <ul><li>蓝色表示右心与肺动脉血流，粉红表示左心与主动脉血流。心脏表面的红色分支是冠状动脉。</li><li>金色光点标记窦房结和房室结。虚线示意心房内的传播，实线示意希氏束、左右束支及末梢分支。心肌泛金表示去极化，淡紫表示心室复极。</li><li>关闭心肌收缩可固定心脏外形，单独观察电活动、瓣膜和血流。关闭心肌与心腔可查看内层结构。标注随视角移动。</li></ul>
  <h3>模型与边界</h3>
- <p>正常窦性心律示例为 75 次/分。画面定格在 324 ms。心肌形变、传导路径、瓣叶及流线均为教学示意。左右心同类瓣膜按相同时刻开合，粒子只显示跨瓣血流。用于概念演示，不用于诊断。</p>
+ <p>正常窦性心律示例为 75 次/分。每个周期 800 ms，播放倍率仅改变观察速度。心肌形变、传导路径、瓣叶及流线均为教学示意。左右心同类瓣膜按相同时刻开合，粒子只显示跨瓣血流。用于概念演示，不用于诊断。</p>
  <p>时序参考 <a href="https://cvphysiology.com/heart-disease/hd002b" target="_blank" rel="noopener">等容收缩</a>、<a href="https://cvphysiology.com/heart-disease/hd002c" target="_blank" rel="noopener">快速射血</a>及 <a href="https://openstax.org/books/anatomy-and-physiology/pages/19-3-cardiac-cycle" target="_blank" rel="noopener">OpenStax 心动周期</a>。</p>
  <details><summary>模型来源与开源许可</summary><p>BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International</p><p><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank" rel="noopener">BodyParts3D 4.0</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>。本作品对原始网格进行了选取、焊接、平滑、裁切、重新着色和动态形变，按原网格截面重建了连续主动脉，另行构建了瓣膜、传导与血流示意。</p><p>Three.js 0.187.0</p><pre><!--LICENSE--></pre></details>
 </dialog>

@@ -1,5 +1,6 @@
 import {anatomy} from '@heart/anatomy'
 import {beat} from '@heart/cycle'
+import {timeline} from '@heart/timeline'
 import {navigation,annotate} from '@heart/view'
 const $=id=>document.getElementById(id)
 const icons={
@@ -84,30 +85,59 @@ $('full').onclick=async()=>{
   catch{$('full').hidden=true}
 }
 document.onfullscreenchange=()=>document.fullscreenElement?setIcon($('full'),'collapse','退出全屏'):setIcon($('full'),'expand','全屏')
-let request=0,model
+let t=324,playing=false,speed=.1,then=null,request=0,model
 const canvas=$('heart')
 const view=navigation(canvas,invalidate)
-const labels=annotate($('tags'))
+const labels=annotate($('tags')),drawTrace=timeline(seek,invalidate)
 function invalidate(){
   if(!request&&!document.hidden)request=requestAnimationFrame(frame)
 }
-function frame(){
+function frame(now){
   request=0
-  const s=beat(324)
+  if(playing&&then!=null)t=(t+Math.max(0,now-then)*speed)%800
+  then=now
+  const s=beat(t)
   if(model){
     const project=model.draw(s,opts,view)
     labels(project,opts,view)
     $('loading').hidden=true
   }
+  drawTrace(s,t)
+  if(playing)invalidate()
 }
+function play(p){
+  playing=p;then=null
+  setIcon($('play'),p?'pause':'play',p?'暂停':'播放')
+  invalidate()
+}
+function seek(ms){t=ms;play(false)}
+function step(by){seek((Math.round(t)+by+800)%800)}
+$('play').onclick=()=>play(!playing)
+$('prev').onclick=()=>step(-10);$('next').onclick=()=>step(10)
+const rates=[...document.querySelectorAll('#speeds button')]
+function setRate(b){
+  speed=parseFloat(b.textContent)
+  rates.forEach(el=>el.setAttribute('aria-pressed',el===b))
+  then=null
+}
+rates.forEach(b=>b.onclick=()=>setRate(b));setRate(rates[0])
 document.addEventListener('keydown',e=>{
-  if(!guide.open&&e.key==='Escape')drawer(false)
+  if(guide.open)return
+  if(e.key==='Escape'){drawer(false);return}
+  if(e.target.tagName==='INPUT'||e.altKey||e.metaKey||e.ctrlKey)return
+  if(e.code==='Space'&&!e.repeat&&!(e.target.tagName==='BUTTON'&&e.target.matches(':focus-visible')&&e.target.id!=='play')){e.preventDefault();play(!playing)}
+  if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
+    e.preventDefault()
+    if(e.key==='Home'||e.key==='End')seek(e.key==='Home'?0:800)
+    else step(e.key==='ArrowLeft'?-10:10)
+  }
 })
 document.onvisibilitychange=()=>{
+  then=null
   if(document.hidden){cancelAnimationFrame(request);request=0}else invalidate()
 }
 canvas.addEventListener('webglcontextlost',e=>{
-  e.preventDefault();$('loading').hidden=false;$('loading').textContent='图形上下文已中断，正在等待浏览器恢复。'
+  e.preventDefault();play(false);$('loading').hidden=false;$('loading').textContent='图形上下文已中断，正在等待浏览器恢复。'
 })
 canvas.addEventListener('webglcontextrestored',()=>{invalidate()})
 function resize(){
@@ -122,5 +152,6 @@ try{
   console.error(error)
 }
 const observer=new ResizeObserver(resize)
-observer.observe($('stage'))
+observer.observe($('stage'));observer.observe($('trace'))
 syncLayers()
+play(!!model&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
