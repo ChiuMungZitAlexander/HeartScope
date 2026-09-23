@@ -109,7 +109,7 @@ const canvas=$('heart')
 const view=navigation(canvas,invalidate)
 const labels=annotate($('tags'))
 const trace=timeline({
-  seek,jump,change:invalidate,isPlaying:()=>playing,closePanel:()=>drawer(false),
+  seek,jump,change:invalidate,isPlaying:()=>playing,pause:()=>play(false),closePanel:()=>drawer(false),
   focusIcon:on=>setIcon($('focus'),on?'collapse':'expand',on?'返回心脏与心电图':'展开心电图')
 })
 function invalidate(){
@@ -129,6 +129,7 @@ function frame(now){
   if(playing)invalidate()
 }
 function play(p){
+  if(p)trace.closeMeasure()
   playing=p;then=null
   setIcon($('play'),p?'pause':'play',p?'暂停':'播放')
   invalidate()

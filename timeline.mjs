@@ -25,16 +25,30 @@ export function timeline(api){
     $('stops').appendChild(b)
     return b
   })
-  const tooltip=$('tooltip')
+  const tooltip=$('tooltip'),badge=$('measurement')
   let clock,data,mode='fixed',layout='grid',previous='grid',selected=1,vol=false,focused=false
   let boxes=[],w=0,h=0,dpr=1,span=800,start=0,hold=null,lastPhase=-1,dirty=true
-  let drag=null,tap=null
+  let measure=false,caliper=null,drag=null,tap=null
   const remembered={grid:'beat',list:'2500',single:'beat'}
   for(const [i,name] of LEADS.entries())$('lead').add(new Option(name,i))
+  function clearMeasure(){
+    caliper=null
+    badge.hidden=!measure
+    if(measure)badge.firstElementChild.textContent='在同一导联点两次，或拖动测量'
+  }
+  function measuring(on){
+    measure=on
+    tooltip.hidden=true
+    $('measure').setAttribute('aria-pressed',on)
+    if(on)api.pause()
+    clearMeasure()
+    change()
+  }
   function choose(i){
     selected=Number(i)
     $('lead').value=String(selected)
     dirty=true
+    if(caliper&&caliper.lead!==selected)clearMeasure()
     change()
   }
   $('lead').onchange=e=>choose(e.target.value)
@@ -42,7 +56,7 @@ export function timeline(api){
     tooltip.hidden=true;dirty=true;change()
   }
   function windowChanged(){
-    hold=null
+    hold=null;clearMeasure()
     remembered[layout]=$('windowSize').value
     redraw()
   }
@@ -71,13 +85,15 @@ export function timeline(api){
   $('volume').onclick=()=>{
     vol=!vol;$('volume').setAttribute('aria-pressed',vol);redraw()
   }
+  $('measure').onclick=()=>measuring(!measure)
+  $('clear').onclick=()=>{if(caliper){clearMeasure();change()}else measuring(false)}
   choose(selected);setLayout('grid')
   function resetClock(newClock){
     clock=newClock;data=signals(clock)
     for(let i=0;i<stops.length;i++)stops[i].title=phases[i][1]+' · '+Math.round(clock.fromRef(phases[i][3]))+' ms'
     $('rr').textContent=String(Math.round(clock.rr))
     plot.setAttribute('aria-valuemax',Math.round(clock.rr))
-    hold=null;redraw()
+    hold=null;clearMeasure();redraw()
   }
   function detail(s,time){
     if(lastPhase!==s.phase){
@@ -209,7 +225,7 @@ export function timeline(api){
   function overlay(box,time){
     const x=xAt(box,time),y=voltageY(box,data.read(box.lead,time))
     const active=box.lead===selected
-    if(mode==='sweep'){
+    if(mode==='sweep'&&!measure){
       g.fillStyle='#071729c0';g.fillRect(x,box.y+1,box.end-x,box.h-1)
       g.fillStyle='#7fffe214';g.fillRect(Math.max(box.x,x-13),box.y+1,Math.min(13,x-box.x),box.h-1)
     }
@@ -220,6 +236,17 @@ export function timeline(api){
     if(active)dot(g,x,y,8,'#6ff7d737')
     dot(g,x,y,r+1,'#186d65');dot(g,x,y,r,active?'#f0ffff':'#a6f4e2')
     if(vol&&active)dot(g,x,box.y+box.h*(.82-.61*data.read(12,time)),3,'#8fbaff')
+    if(caliper&&caliper.lead===box.lead){
+      const {a,b}=caliper
+      const u=xAt(box,a),v=xAt(box,b??a)
+      g.fillStyle='#ffc04722';g.fillRect(Math.min(u,v),box.y,Math.abs(v-u),box.h)
+      g.strokeStyle='#ffd599';g.lineWidth=1.3
+      for(const m of [a,b]){
+        if(m==null)continue
+        const x=xAt(box,m),y=voltageY(box,data.read(selected,m))
+        line(g,x,box.y+1,x,box.y+box.h-1);dot(g,x,y,4,'#ffcf80')
+      }
+    }
   }
   function draw(s,time,modelClock,playing){
     if(modelClock!==clock)resetClock(modelClock)
@@ -244,6 +271,13 @@ export function timeline(api){
     const b=boxes.find(b=>x>=b.x0&&x<b.x0+b.cw&&y>=b.y&&y<b.y+b.h)
     return {x,y,b}
   }
+  function mark(ms){
+    caliper.b=ms
+    const {a,b}=caliper
+    const deltaV=Math.abs(data.read(selected,b)-data.read(selected,a))
+    badge.firstElementChild.textContent=LEADS[selected]+'   Δt '+Math.round(Math.abs(b-a))+' ms    ΔV '+format(deltaV,3)+' mV'
+    change()
+  }
   plot.onpointerdown=e=>{
     if(e.button!==0||drag||!e.isPrimary)return
     const {b,x,y}=position(e);if(!b)return
@@ -253,7 +287,7 @@ export function timeline(api){
     e.preventDefault()
     const m=sampleAt(b,x,start,span)
     const isDouble=tap&&tap.lead===b.lead&&performance.now()-tap.time<350&&Math.hypot(x-tap.x,y-tap.y)<20
-    if(isDouble){
+    if(isDouble&&!measure){
       tap=null
       setLayout(layout==='single'?previous:'single')
       return
@@ -261,6 +295,12 @@ export function timeline(api){
     tap=null
     plot.setPointerCapture(e.pointerId)
     drag={id:e.pointerId,x,y,b,start,moved:false}
+    if(measure){
+      if(!caliper||caliper.b!==null){
+        caliper={lead:selected,a:m,b:null}
+        badge.firstElementChild.textContent=LEADS[selected]+'   已选起点，再点终点'
+      }else mark(m)
+    }
     seek(m,true)
   }
   plot.onpointermove=e=>{
@@ -270,10 +310,11 @@ export function timeline(api){
       if(!drag.moved&&Math.hypot(x-drag.x,y-drag.y)<2)return
       drag.moved=true
       const m=sampleAt(drag.b,x,drag.start,span)
+      if(measure&&caliper)mark(m)
       seek(m,true)
       return
     }
-    if(!b||x<b.x||x>b.end||e.pointerType==='touch'||(mode==='scroll'&&api.isPlaying())){
+    if(!b||x<b.x||x>b.end||e.pointerType==='touch'||measure||(mode==='scroll'&&api.isPlaying())){
       tooltip.hidden=true;return
     }
     const t=sampleAt(b,x,start,span)
@@ -285,15 +326,17 @@ export function timeline(api){
   plot.onpointerleave=()=>{tooltip.hidden=true}
   function release(e){
     if(drag&&e.pointerId===drag.id){
-      if(!drag.moved&&e.type==='pointerup')tap={x:drag.x,y:drag.y,lead:drag.b.lead,time:performance.now()}
+      if(!measure&&!drag.moved&&e.type==='pointerup')tap={x:drag.x,y:drag.y,lead:drag.b.lead,time:performance.now()}
       drag=null
     }
   }
   for(const evt of ['pointerup','pointercancel','lostpointercapture'])plot.addEventListener(evt,release)
-  return {draw,resetCursor(){
+  return {draw,closeMeasure:()=>{if(measure)measuring(false)},resetCursor(){
+    if(measure)measuring(false)
     if(mode==='scroll')hold=null
   },escape(){
-    if(focused)focus(false)
+    if(measure)measuring(false)
+    else if(focused)focus(false)
     else return false
     return true
   },selectNext:delta=>choose((selected+delta+12)%12)}

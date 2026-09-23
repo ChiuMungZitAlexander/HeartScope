@@ -156,12 +156,15 @@ select:focus-visible{outline:2px solid var(--mint)}
 #chartOptions button{color:#b4c9df;gap:6px;font-size:13px;padding:0 9px;min-height:30px}
 #chartOptions button svg{width:17px;height:17px}
 #chartOptions button[aria-pressed=true]{background:#173c44;color:#82f1da}
+#chartOptions #measure[aria-pressed=true]{color:#ffcf83;background:#433526}
 #chartOptions #volume[aria-pressed=true]{color:#b6d0ff;background:#17314e}
 #chartOptions .ic{min-width:32px;height:32px;padding:0}
 #waveArea{position:relative;min-width:0;min-height:0}
 #plot{display:block;contain:size;position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
-#tooltip{position:absolute;z-index:1;box-shadow:0 3px 15px #030e1f99;border:1px solid #3c5b73;background:#0b1a2bf2;backdrop-filter:blur(6px);border-radius:7px;font-size:12px;color:#eaf5ff;white-space:nowrap}
+#tooltip,#measurement{position:absolute;z-index:1;box-shadow:0 3px 15px #030e1f99;border:1px solid #3c5b73;background:#0b1a2bf2;backdrop-filter:blur(6px);border-radius:7px;font-size:12px;color:#eaf5ff;white-space:nowrap}
 #tooltip{padding:5px 9px;pointer-events:none}
+#measurement{top:5px;right:6px;display:flex;align-items:center;gap:6px;padding:3px 4px 3px 10px;color:#ffe0a9;border-color:#87663d;pointer-events:none}
+#clear{pointer-events:auto;width:22px;height:22px}#clear svg{width:14px;height:14px}
 #readout{gap:18px;font-size:12px;color:#90a8c2;justify-content:space-between;position:relative}
 #layoutText{color:#abc4d6}
 .legend{gap:16px}
@@ -273,6 +276,7 @@ select:focus-visible{outline:2px solid var(--mint)}
  #ribbon,#app[data-layout=list]:not(.focused) #ribbon{display:grid;grid-template-columns:1fr auto;grid-template-rows:32px 32px;gap:2px 4px;align-content:center}
  #chartOptions{grid-column:1/-1;justify-content:space-between;margin-left:0}
  #chartOptions button{min-height:26px;height:26px}#chartOptions button svg{width:16px}
+ #chartOptions button#measure span{display:inline}
  .choice select{font-size:12px;height:26px}
  #lead{min-width:56px}#voltage{font-size:12px;min-width:67px}
  .seg button{padding:0 8px;font-size:12px;height:24px}.seg button svg,#tip{display:none}
@@ -287,7 +291,7 @@ select:focus-visible{outline:2px solid var(--mint)}
  #app[data-layout=list]:not(.focused){min-height:850px;grid-template-rows:var(--bar) minmax(0,1fr) 435px var(--controls)}
 }
 @media(max-width:470px){#bpm{display:none} .selection{gap:5px}.seg button{padding:0 6px}#volume span{display:none}}
-@media(max-width:365px){.brand{font-size:15px}.brand svg{width:21px}.pulseValue{font-size:10px} #rateBox button{width:22px} .time{font-size:10px}#keys .ic{min-width:20px}#speeds button{padding:0 4px}.legend #layoutText{display:none}}
+@media(max-width:365px){.brand{font-size:15px}.brand svg{width:21px}.pulseValue{font-size:10px} #rateBox button{width:22px}#chartOptions button#measure span{display:none} .time{font-size:10px}#keys .ic{min-width:20px}#speeds button{padding:0 4px}.legend #layoutText{display:none}}
 /* Keep the complete layer palette reachable above the ECG. */
 #panel{container-type:size}
 #panel #layers{--row:clamp(26px,calc((100cqh - 247px) / 8),51px)}
@@ -338,6 +342,14 @@ select:focus-visible{outline:2px solid var(--mint)}
 #waveKeys button.active{border-color:#694c2d;color:#ffce89;background:#3b3028}
 #waveKeys button:hover{border-color:#57778d;color:white}
 #readout{position:relative}
+#measurement{top:auto;right:0;bottom:0;background:#262827;box-shadow:none;padding:1px 2px 1px 8px;font-size:12px;white-space:pre}
+#measurement:not([hidden])~#tip{visibility:hidden}
+@media(max-width:1090px){#readout:has(#measurement:not([hidden])) #waveKeys{visibility:hidden}}
+@media(max-width:600px){#readout:has(#measurement:not([hidden])) .legend{visibility:hidden}}
+#app[data-layout=list] #readout:has(#measurement:not([hidden])) #waveKeys{visibility:hidden}
+#app[data-layout=list] #readout:has(#measurement:not([hidden])) #layoutText{display:none}
+#app[data-layout=list] #readout:has(#measurement:not([hidden])) #scaleText{white-space:nowrap}
+#app[data-layout=list] #readout:has(#measurement:not([hidden])){overflow:hidden}
 
 #electrical{font-size:12px;letter-spacing:.2px;color:#d9c08c;border-left:1px solid #284058;padding-left:16px}
 #app[data-layout=list] #electrical{display:none}
@@ -404,6 +416,7 @@ select:focus-visible{outline:2px solid var(--mint)}
       <option value="fixed">固定</option><option value="sweep">扫描</option><option value="scroll">滚动</option>
     </select></label>
     <button id="volume" aria-pressed="false" title="在选中导联上叠加相对心室容积"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M6 15c6 0 4-9 9-9s1 7 6 7"/></svg><span>心室容积</span></button>
+    <button id="measure" aria-pressed="false" title="测量两点间的时间和电压差"><svg viewBox="0 0 24 24"><path d="M2 15.5 15.5 2 22 8.5 8.5 22ZM6 12l2.2 2.2M9.5 8.5l2.2 2.2M13 5l2.2 2.2"/></svg><span>测量</span></button>
     <button class="ic" id="focus" title="展开心电图" data-icon="expand" aria-pressed="false"></button>
    </div>
   </div>
@@ -418,6 +431,7 @@ select:focus-visible{outline:2px solid var(--mint)}
      <button data-wave="193" title="QRS 波群，心室去极化">QRS</button>
      <button data-wave="412" title="T 波，心室复极">T 波</button>
     </div>
+    <div id="measurement" hidden><span></span><button id="clear" title="清除测量" data-icon="close"></button></div>
     <span id="tip">双击波形放大</span>
   </div>
  </section>
@@ -437,7 +451,7 @@ select:focus-visible{outline:2px solid var(--mint)}
  <p>拖动上方滑杆或点加减号可改变模拟心率。下方的播放倍率只改变观察速度。切换心率会保留当前心动时相，更新每拍时长和波形。</p>
  <p>3×4 的四列共用同一时间段。点击导联名称选中，双击或双点波形放大，再双击返回。12 行视图可纵向比较。右上角的展开键可单独查看心电图，按 Esc 返回。</p>
  <p>固定模式显示完整波形。扫描模式加亮已扫过的部分。滚动模式将波形向左移动，暂停后可在当前窗口中定位。切换单拍、2.5 秒、5 秒或 10 秒可调整显示范围。</p>
- <p>点击 P、QRS、T 可以跳到对应电活动。按钮跳转到示例时刻，选中导联的实际极值可能在其他时刻。将鼠标移到曲线上可读时间和电压。</p>
+ <p>点击 P、QRS、T 可以跳到对应电活动。按钮跳转到示例时刻，选中导联的实际极值可能在其他时刻。将鼠标移到曲线上可读时间和电压。点击测量后，在一条导联上拖出区间或依次点两次，读取时间差和电压差的绝对值。按 Esc 或再次点击测量退出。</p>
  <p>电压单位为 mV。蓝色虚线表示所选导联上叠加的相对心室容积，使用独立的归一化刻度。图形随窗口自适应，不能用实体尺量取毫米数。</p>
  <h3>颜色与图层</h3>
  <ul><li>蓝色表示右心与肺动脉血流，粉红表示左心与主动脉血流。心脏表面的红色分支是冠状动脉。</li><li>金色光点标记窦房结和房室结。虚线示意心房内的传播，实线示意希氏束、左右束支及末梢分支。心肌泛金表示去极化，淡紫表示心室复极。</li><li>关闭心肌收缩可固定心脏外形，单独观察电活动、瓣膜和血流。关闭心肌与心腔可查看内层结构。标注随视角移动。</li></ul>
