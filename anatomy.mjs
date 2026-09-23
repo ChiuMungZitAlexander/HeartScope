@@ -1,0 +1,169 @@
+import * as T from 'three'
+
+const vertexShader=`
+attribute float part,band;
+varying vec3 norm, origin;
+varying float trim;
+varying float kind, depth;
+void main(){
+  trim=band;
+  kind=part;
+  origin=vec3(position.x+700.,550.-position.y,position.z);
+  vec3 p=position;
+  norm=normalMatrix*normal;
+  vec4 mv=modelViewMatrix*vec4(p,1.);
+  depth=mv.z+2200.;
+  gl_Position=projectionMatrix*mv;
+}`
+const fragmentShader=`
+varying vec3 norm,origin;
+varying float trim;
+varying float kind,depth;
+float sat(float x){return clamp(x,0.,1.);}
+void main(){
+  vec3 n=normalize(norm);
+  if(!gl_FrontFacing)n=-n;
+  float rim=pow(1.-sat(n.z),2.4);
+  float key=sat((dot(n,vec3(-.48,.66,.58))+.32)/1.32);
+  float glow=pow(sat(dot(n,vec3(.86,.47,.2))),3.);
+  float spec=pow(sat(dot(n,normalize(vec3(-.34,.4,.84)))),22.);
+  float side=pow(sat(dot(n,normalize(vec3(.55,.12,.83)))),14.);
+  vec3 cold=vec3(.58,.79,1.);
+  vec3 warm=vec3(1.,.87,.81);
+  vec3 c;
+  if(kind<2.5){
+    c=vec3(.759,.353,.44)*(.5+.54*key)+cold*(.69*rim+.42*glow+.13*side)+warm*.17*spec;
+  }else if(kind<6.5){
+    bool right=kind>3.5&&kind<5.5;
+    vec3 base=right?vec3(.024,.19,.31):vec3(.37,.072,.15);
+    vec3 light=right?vec3(.15,.67,.88):vec3(1.,.4,.49);
+    c=base*(.64+.46*key)+light*(.17*key+.29*rim+.26*glow+.10*side+.115*spec)+cold*(.135*rim);
+  }else if(kind<8.5){
+    bool right=kind<7.5;
+    vec3 base=right?vec3(.22,.53,.74):vec3(.73,.27,.39);
+    c=base*(.405+.455*key)+cold*(.64*rim+.34*glow+.065*side)+warm*.25*spec;
+    if(!gl_FrontFacing)c=c*.38+vec3(.018,.035,.061);
+    c+=vec3(.33,.41,.46)*smoothstep(.876,.99,trim);
+  }else{
+    c=vec3(.98,.22,.19)*(.54+.47*key)+vec3(1.,.72,.59)*(.33*spec+.095*glow+.07*rim);
+    if(kind>9.5)c*=.83;
+  }
+  gl_FragColor=vec4(c,clamp(.5+depth/1600.,.015,.99));
+}`
+
+// Each texture contains the nearest surface, with view-space depth in alpha.
+// This keeps the far side of a cavity from painting through the near side when rotating.
+const compositeShader=`
+varying vec2 tc;
+uniform sampler2D wall,cavity,vessels,coronary;
+uniform vec4 onLayer;
+uniform float opacity;
+void main(){
+  vec4 w=texture2D(wall,tc)*onLayer.x;
+  vec4 h=texture2D(cavity,tc)*onLayer.y;
+  vec4 v=texture2D(vessels,tc)*onLayer.z;
+  vec4 a=texture2D(coronary,tc)*onLayer.w;
+  if(max(max(w.a,v.a),max(h.a,a.a))<.001)discard;
+  vec3 c=vec3(.051,.122,.19);
+  float hasWall=step(.001,w.a);
+  if(v.a>0.)c=v.rgb;
+  if(w.a>0.)c=mix(c,w.rgb,smoothstep(0.,.5,opacity)*.87+.13*opacity);
+  if(h.a>0.){
+    float thick=clamp((w.a-h.a)*12.,0.,1.);
+    float glint=smoothstep(.44,.91,w.g);
+    float amount=hasWall*clamp((.19+.27*thick+.55*glint)*opacity*1.35+.81*smoothstep(.64,1.,opacity),0.,1.);
+    c=mix(h.rgb,w.rgb,amount);
+  }
+  if(v.a>0.){
+    float ahead=smoothstep(-.038,.025,v.a-max(w.a,h.a));
+    float taper=step(.01,max(w.a,h.a));
+    c=mix(c,v.rgb,mix(.04,.46+.26*smoothstep(.46,.91,v.g),ahead)*taper+(1.-taper));
+  }
+  if(a.a>0.){
+    float cover=max(w.a,max(h.a,v.a));
+    float visibility=smoothstep(-.055,.002,a.a-cover);
+    c=mix(c,a.rgb,mix(.035,.87,visibility));
+  }
+  gl_FragColor=vec4(c,1.);
+}`
+const point=(x,y,z)=>new T.Vector3(x-700,550-y,z)
+function from64(Type,data){
+  const raw=atob(data),bytes=new Uint8Array(raw.length)
+  for(let j=0;j<bytes.length;j++)bytes[j]=raw.charCodeAt(j)
+  return new Type(bytes.buffer)
+}
+function geometry(entry){
+  const pos=from64(Int16Array,entry.pos),arr=new Float32Array(pos.length)
+  for(let j=0;j<pos.length;j+=3)point(pos[j]/24,pos[j+1]/24,pos[j+2]/24).toArray(arr,j)
+  const geo=new T.BufferGeometry()
+  geo.setAttribute('position',new T.BufferAttribute(arr,3))
+  geo.setAttribute('part',new T.BufferAttribute(from64(Uint8Array,entry.k),1))
+  geo.setAttribute('band',new T.BufferAttribute(from64(Uint8Array,entry.rims),1,true))
+  geo.setIndex(new T.BufferAttribute(from64(Uint16Array,entry.idx),1))
+  geo.computeVertexNormals()
+  return geo
+}
+export function anatomy(canvas,data){
+  const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'})
+  renderer.autoClear=false
+  renderer.setClearColor(0,0)
+  const camera=new T.OrthographicCamera(-1,1,1,-1,10,4800)
+  camera.position.z=2200
+  camera.updateMatrixWorld()
+  const rig=new T.Group(),overlay=new T.Scene()
+  overlay.add(rig)
+  const u={}
+  const mat=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:u,side:T.DoubleSide})
+  const cu={onLayer:{value:new T.Vector4()},opacity:{value:.56}}
+  const layers=['wall','cavity','vessels','coronary'].map((name,i)=>{
+    const rt=new T.WebGLRenderTarget(1,1,{generateMipmaps:false})
+    const mesh=new T.Mesh(geometry(data[name]),mat)
+    mesh.frustumCulled=false
+    const scene=new T.Scene()
+    scene.add(mesh)
+    cu[name]={value:rt.texture}
+    return {name,i,scene,rt,mesh}
+  })
+  const flat=new T.Scene()
+  const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
+    vertexShader:'varying vec2 tc;void main(){tc=uv;gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader:compositeShader, uniforms:cu,depthTest:false,depthWrite:false
+  }))
+  quad.frustumCulled=false
+  flat.add(quad)
+  let width,height,unit
+  function resize(w,h){
+    width=Math.max(w,1);height=Math.max(h,1)
+    unit=Math.min(width/1140,height/1078)
+    const dpr=Math.min(Math.max(1.75,devicePixelRatio),2,Math.sqrt(2950000/(width*height)))
+    renderer.setPixelRatio(dpr)
+    renderer.setSize(width,height,false)
+    for(const layer of layers)layer.rt.setSize(canvas.width,canvas.height)
+    camera.left=-width/unit/2;camera.right=-camera.left;camera.top=height/unit/2;camera.bottom=-camera.top
+  }
+  function draw(state,opts,view){
+    cu.opacity.value=opts.opacity
+    camera.zoom=view.zoom
+    camera.updateProjectionMatrix()
+    rig.position.set(view.dx/unit/view.zoom,-view.dy/unit/view.zoom,0)
+    rig.quaternion.copy(view.q)
+    for(const l of layers){
+      cu.onLayer.value.setComponent(l.i,Number(opts[l.name]))
+      if(!opts[l.name])continue
+      l.mesh.quaternion.copy(rig.quaternion)
+      l.mesh.position.copy(rig.position)
+      renderer.setRenderTarget(l.rt)
+      renderer.clear()
+      renderer.render(l.scene,camera)
+    }
+    renderer.setRenderTarget(null)
+    renderer.clear()
+    renderer.render(flat,camera)
+    renderer.render(overlay,camera)
+    return (coords)=>{
+      const p=point(...coords).applyMatrix4(rig.matrixWorld).project(camera)
+      return [(p.x+1)*width/2,(1-p.y)*height/2,p.z]
+    }
+  }
+  return {draw,resize}
+}
