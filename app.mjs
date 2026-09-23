@@ -87,6 +87,24 @@ $('full').onclick=async()=>{
 }
 document.onfullscreenchange=()=>document.fullscreenElement?setIcon($('full'),'collapse','退出全屏'):setIcon($('full'),'expand','全屏')
 let t=324,playing=false,speed=.1,then=null,request=0,model,clock=rhythm(75)
+function setBPM(value){
+  const bpm=Math.min(100,Math.max(60,Math.round(value)))
+  const next=rhythm(bpm)
+  const at=clock.toRef(wrap(t,clock.rr))
+  t=next.fromRef(at)
+  clock=next
+  then=null
+  $('rateValue').textContent=bpm
+  $('bpm').value=bpm
+  $('bpm').style.setProperty('--fill',((bpm-60)/40*100)+'%')
+  $('bpm').setAttribute('aria-valuetext',bpm+' 次/分')
+  $('slower').disabled=bpm===60
+  $('faster').disabled=bpm===100
+  invalidate()
+}
+$('bpm').oninput=e=>setBPM(Number(e.target.value))
+$('slower').onclick=()=>setBPM(clock.bpm-1)
+$('faster').onclick=()=>setBPM(clock.bpm+1)
 const canvas=$('heart')
 const view=navigation(canvas,invalidate)
 const labels=annotate($('tags'))
@@ -170,4 +188,5 @@ try{
 const observer=new ResizeObserver(resize)
 observer.observe($('stage'));observer.observe($('trace'))
 syncLayers()
+setBPM(75)
 play(!!model&&!matchMedia('(prefers-reduced-motion: reduce)').matches)

@@ -107,8 +107,17 @@ dialog pre{white-space:pre-wrap;font:12px/1.5 monospace}
 header{grid-area:head;gap:16px}#stage{grid-area:heart}aside{grid-area:layers}
 .brand small{padding:2px 5px;margin:1px 0 0 2px;background:#132c3b;color:#87c8c7;font-size:11px;line-height:1.3;letter-spacing:.1px;border-radius:4px;font-weight:550}
 #rateBox{display:flex;align-items:center;gap:9px;color:#d5e8f3}
+#rateBox button{width:26px;height:26px;background:#142a3e;border:1px solid #2a4359}
+#rateBox button:hover{background:#22415b}#rateBox button:disabled{opacity:.5;cursor:default}
+#rateBox svg{width:16px;height:16px}
 .pulseValue{font-size:12px;color:#a5bed6;display:flex;align-items:baseline;gap:5px}
 #rateValue{font-size:19px;font-weight:600;color:#e8faf9;min-width:32px;text-align:center}
+#bpm{width:clamp(78px,8vw,156px);height:30px;cursor:pointer;margin:0 4px;appearance:none;background:transparent;--fill:37.5%}
+#bpm::-webkit-slider-runnable-track{background:linear-gradient(to right,#68dcc8 var(--fill),#30465f var(--fill));height:4px;border-radius:10px}
+#bpm::-webkit-slider-thumb{appearance:none;width:13px;height:13px;border-radius:50%;background:#aff8e7;margin-top:-4.5px;box-shadow:0 0 7px #3c756e75}
+#bpm::-moz-range-track{height:4px;background:#30465f}
+#bpm::-moz-range-progress{height:4px;background:#68dcc8}
+#bpm::-moz-range-thumb{background:#aff8e7;border:none;border-radius:50%}
 #view,#labels{top:16px}
 .zoom{bottom:16px}
 .hint{bottom:23px;font-size:12px}
@@ -254,6 +263,7 @@ select:focus-visible{outline:2px solid var(--mint)}
  header{gap:5px}.brand{font-size:17px;gap:6px}.brand svg{width:26px;height:26px}
  header .divider,header h1,#full{display:none}
  #rateBox{gap:3px}#rateValue{font-size:15px;min-width:24px}#tools{gap:0}
+ #bpm{width:68px}
  .pulseValue{gap:2px}
  #panelOpen,#app[data-layout=list] #panelOpen{font-size:0;gap:0;padding:0;width:30px}
  #view button{font-size:12px;height:26px;padding:0 8px}
@@ -276,8 +286,8 @@ select:focus-visible{outline:2px solid var(--mint)}
  #keys .ic{min-width:23px}
  #app[data-layout=list]:not(.focused){min-height:850px;grid-template-rows:var(--bar) minmax(0,1fr) 435px var(--controls)}
 }
-@media(max-width:470px){.selection{gap:5px}.seg button{padding:0 6px}#volume span{display:none}}
-@media(max-width:365px){.brand{font-size:15px}.brand svg{width:21px}.pulseValue{font-size:10px} .time{font-size:10px}#keys .ic{min-width:20px}#speeds button{padding:0 4px}.legend #layoutText{display:none}}
+@media(max-width:470px){#bpm{display:none} .selection{gap:5px}.seg button{padding:0 6px}#volume span{display:none}}
+@media(max-width:365px){.brand{font-size:15px}.brand svg{width:21px}.pulseValue{font-size:10px} #rateBox button{width:22px} .time{font-size:10px}#keys .ic{min-width:20px}#speeds button{padding:0 4px}.legend #layoutText{display:none}}
 /* Keep the complete layer palette reachable above the ECG. */
 #panel{container-type:size}
 #panel #layers{--row:clamp(26px,calc((100cqh - 247px) / 8),51px)}
@@ -342,7 +352,10 @@ select:focus-visible{outline:2px solid var(--mint)}
  <i class="divider"></i><h1>正常心动周期</h1>
  <div class="rhythm"><i class="led"></i><span>正常窦性心律</span></div>
  <div id="rateBox">
-  <div class="pulseValue"><output id="rateValue">75</output> bpm</div>
+  <button id="slower" title="心率减少 1 次/分" data-icon="minus"></button>
+  <label class="pulseValue" for="bpm"><output id="rateValue">75</output> bpm</label>
+  <input id="bpm" type="range" min="60" max="100" value="75" step="1" aria-label="模拟心率，每分钟心跳次数"/>
+  <button id="faster" title="心率增加 1 次/分" data-icon="plus"></button>
  </div><i class="divider"></i>
  <div id="tools"><button id="panelOpen" aria-controls="panel" aria-expanded="false" class="ic" data-icon="layers">图层</button><button id="help" class="ic" title="操作说明与模型来源" data-icon="info"></button><button id="full" class="ic" title="全屏" data-icon="expand"></button></div>
 </header>
@@ -415,13 +428,14 @@ select:focus-visible{outline:2px solid var(--mint)}
  <p>拖动旋转，滚轮或双指捏合缩放。按住 Shift 拖动、右键拖动或双指同向移动可平移。双击模型恢复四腔视角。</p>
  <p>空格播放或暂停。拖动心电图，或点击下方的时相名称即可定格。左右方向键每次移动 10 ms。选中三维画布时，方向键改为旋转。暂停时仍可调整视角和图层。</p>
  <h3>导联与心率</h3>
+ <p>拖动上方滑杆或点加减号可改变模拟心率。下方的播放倍率只改变观察速度。切换心率会保留当前心动时相，更新每拍时长和波形。</p>
  <p>3×4 的四列共用同一时间段。点击导联名称选中，双击或双点波形放大，再双击返回。12 行视图可纵向比较。右上角的展开键可单独查看心电图，按 Esc 返回。</p>
  <p>点击 P、QRS、T 可以跳到对应电活动。按钮跳转到示例时刻，选中导联的实际极值可能在其他时刻。将鼠标移到曲线上可读时间和电压。</p>
  <p>电压单位为 mV。蓝色虚线表示所选导联上叠加的相对心室容积，使用独立的归一化刻度。图形随窗口自适应，不能用实体尺量取毫米数。</p>
  <h3>颜色与图层</h3>
  <ul><li>蓝色表示右心与肺动脉血流，粉红表示左心与主动脉血流。心脏表面的红色分支是冠状动脉。</li><li>金色光点标记窦房结和房室结。虚线示意心房内的传播，实线示意希氏束、左右束支及末梢分支。心肌泛金表示去极化，淡紫表示心室复极。</li><li>关闭心肌收缩可固定心脏外形，单独观察电活动、瓣膜和血流。关闭心肌与心腔可查看内层结构。标注随视角移动。</li></ul>
  <h3>模型与边界</h3>
- <p>本版只演示正常窦性心律，75 次/分。12 导联来自参数化合成波形，肢体导联按电压关系推导。没有使用患者记录或三维躯干电场求解。相对心室容积、心肌形变、传导路径、瓣叶及流线均为教学示意。左右心同类瓣膜按相同时刻开合，粒子只显示跨瓣血流。用于概念演示，不用于诊断。</p>
+ <p>本版只演示正常窦性心律，默认 75 次/分，可调范围为每分钟 60–100 次。12 导联来自参数化合成波形，肢体导联按电压关系推导。没有使用患者记录或三维躯干电场求解。相对心室容积、心肌形变、传导路径、瓣叶及流线均为教学示意。左右心同类瓣膜按相同时刻开合，粒子只显示跨瓣血流。用于概念演示，不用于诊断。</p>
  <p>波形参考 <a href="https://ecg.utah.edu/lesson/3" target="_blank" rel="noopener">犹他大学心电图教程</a>。时序参考 <a href="https://cvphysiology.com/heart-disease/hd002b" target="_blank" rel="noopener">等容收缩</a>、<a href="https://cvphysiology.com/heart-disease/hd002c" target="_blank" rel="noopener">快速射血</a>及 <a href="https://openstax.org/books/anatomy-and-physiology/pages/19-3-cardiac-cycle" target="_blank" rel="noopener">OpenStax 心动周期</a>。</p>
  <details><summary>模型来源与开源许可</summary><p>BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International</p><p><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank" rel="noopener">BodyParts3D 4.0</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>。本作品对原始网格进行了选取、焊接、平滑、裁切、重新着色和动态形变，按原网格截面重建了连续主动脉，另行构建了瓣膜、传导与血流示意。</p><p>Three.js 0.187.0</p><pre><!--LICENSE--></pre></details>
 </dialog>
