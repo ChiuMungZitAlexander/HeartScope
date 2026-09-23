@@ -1,0 +1,28 @@
+// One normal sinus beat at 75/min. All times are cycle-local, measured in ms.
+// State is a pure function of t so every layer can be sampled while paused or scrubbing.
+export const phases=[
+ [0, '心房激动','窦房结发出电信号，沿心房肌扩散。心室仍在充盈。',26],
+ [48,'心房收缩','心房收缩，将血液经房室瓣推入心室。',112],
+ [160,'心室激动','电信号沿左右束支下传，心室肌开始去极化。',181],
+ [190,'等容收缩','心室压力上升，四个瓣膜都已关闭，心室容积保持不变。',213],
+ [240,'心室射血','右心室向肺动脉射血，左心室向主动脉射血。',324],
+ [490,'等容舒张','心室压力下降，四个瓣膜都已关闭，心室容积保持不变。',523],
+ [560,'心室充盈','房室瓣打开，血液从心房流入舒张的心室。',622]
+]
+const clamp=x=>Math.max(0,Math.min(1,x))
+function S(a,b,x){let v=clamp((x-a)/(b-a));return v*v*(3-2*v)}
+const pulse=(a,b,c,d,x)=>S(a,b,x)*(1-S(c,d,x))
+function skew(x){x=clamp(x);return x*(1.64-.64*x)}
+function ej(t){return S(0,1,skew((t-240)/250))}
+function fill(t){return .695*S(0,1,skew((t-560)/145))+.075*S(660,875,t)+.23*S(848,985,t)}
+export function beat(ms){
+  const t=(ms%800+800)%800
+  const f=t<190?t+800:t,fi=fill(f),fo=ej(t),V=t<190||t>=560?fi:1-fo,k=1-V
+  const av=pulse(560,583,966,990,f)*(1-.64*S(657,735,f)+.64*S(837,897,f))
+  const sl=pulse(240,258,461,490,t)
+  const iflux=av?Math.max(0,(fill(f+.25)-fill(f-.25))*2):0
+  const oflux=sl?Math.max(0,(ej(t+.25)-ej(t-.25))*2):0
+  const ten=pulse(186,247,427,560,t),at=pulse(48,157,180,308,t)
+  return {t,V,k,phase:phases.findLastIndex(p=>t>=p[0]),fi,fo,av,sl,iflux,oflux,ten,at,
+    A:.84*at-.32*pulse(169,498,558,720,t),early:ten*V,rel:pulse(481,517,557,608,t),U:1-k*.10}
+}
