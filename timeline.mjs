@@ -26,9 +26,10 @@ export function timeline(api){
     return b
   })
   const tooltip=$('tooltip')
-  let clock,data,layout='grid',previous='grid',selected=1,vol=false,focused=false
-  let boxes=[],w=0,h=0,dpr=1,span=800,start=0,lastPhase=-1,dirty=true
+  let clock,data,mode='fixed',layout='grid',previous='grid',selected=1,vol=false,focused=false
+  let boxes=[],w=0,h=0,dpr=1,span=800,start=0,hold=null,lastPhase=-1,dirty=true
   let drag=null,tap=null
+  const remembered={grid:'beat',list:'2500',single:'beat'}
   for(const [i,name] of LEADS.entries())$('lead').add(new Option(name,i))
   function choose(i){
     selected=Number(i)
@@ -40,15 +41,21 @@ export function timeline(api){
   function redraw(){
     tooltip.hidden=true;dirty=true;change()
   }
+  function windowChanged(){
+    hold=null
+    remembered[layout]=$('windowSize').value
+    redraw()
+  }
   function setLayout(next){
     if(next===layout&&boxes.length)return
     if(next==='single')previous=layout
     layout=next
     $('app').dataset.layout=layout
     layoutButtons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.layout===layout))
+    $('windowSize').value=remembered[layout]
     $('tip').textContent=layout==='single'?'双击返回多导联':'拖动定位　双击放大'
     api.closePanel()
-    redraw()
+    windowChanged()
   }
   function focus(on){
     focused=on
@@ -59,6 +66,8 @@ export function timeline(api){
   layoutButtons.forEach(b=>b.onclick=()=>setLayout(b.dataset.layout))
   waveButtons.forEach(b=>b.onclick=()=>jump(Number(b.dataset.wave)))
   $('focus').onclick=()=>focus(!focused)
+  $('mode').onchange=e=>{mode=e.target.value;windowChanged()}
+  $('windowSize').onchange=windowChanged
   $('volume').onclick=()=>{
     vol=!vol;$('volume').setAttribute('aria-pressed',vol);redraw()
   }
@@ -68,7 +77,7 @@ export function timeline(api){
     for(let i=0;i<stops.length;i++)stops[i].title=phases[i][1]+' · '+Math.round(clock.fromRef(phases[i][3]))+' ms'
     $('rr').textContent=String(Math.round(clock.rr))
     plot.setAttribute('aria-valuemax',Math.round(clock.rr))
-    redraw()
+    hold=null;redraw()
   }
   function detail(s,time){
     if(lastPhase!==s.phase){
@@ -200,6 +209,10 @@ export function timeline(api){
   function overlay(box,time){
     const x=xAt(box,time),y=voltageY(box,data.read(box.lead,time))
     const active=box.lead===selected
+    if(mode==='sweep'){
+      g.fillStyle='#071729c0';g.fillRect(x,box.y+1,box.end-x,box.h-1)
+      g.fillStyle='#7fffe214';g.fillRect(Math.max(box.x,x-13),box.y+1,Math.min(13,x-box.x),box.h-1)
+    }
     g.lineWidth=active?1.35:1
     g.strokeStyle=active?'#b0ffed':'#86ded0aa'
     line(g,x,box.y+1,x,box.y+box.h)
@@ -208,13 +221,17 @@ export function timeline(api){
     dot(g,x,y,r+1,'#186d65');dot(g,x,y,r,active?'#f0ffff':'#a6f4e2')
     if(vol&&active)dot(g,x,box.y+box.h*(.82-.61*data.read(12,time)),3,'#8fbaff')
   }
-  function draw(s,time,modelClock){
+  function draw(s,time,modelClock,playing){
     if(modelClock!==clock)resetClock(modelClock)
     detail(s,time)
     if(!plot.clientWidth||!plot.clientHeight)return
     if(w!==plot.clientWidth||h!==plot.clientHeight)size()
-    span=clock.rr
-    const origin=time-wrap(time,span)
+    span=remembered[layout]==='beat'?clock.rr:Number(remembered[layout])
+    let origin=time-wrap(time,span)
+    if(mode==='scroll'){
+      if(playing||hold===null||time<hold||time>=hold+span)hold=time-span*.86
+      origin=hold
+    }
     if(Math.abs(start-origin)>1e-7){dirty=true;start=origin}
     if(dirty)paint()
     g.clearRect(0,0,w,h)
@@ -244,7 +261,7 @@ export function timeline(api){
     tap=null
     plot.setPointerCapture(e.pointerId)
     drag={id:e.pointerId,x,y,b,start,moved:false}
-    seek(m)
+    seek(m,true)
   }
   plot.onpointermove=e=>{
     const {b,x,y}=position(e)
@@ -253,10 +270,10 @@ export function timeline(api){
       if(!drag.moved&&Math.hypot(x-drag.x,y-drag.y)<2)return
       drag.moved=true
       const m=sampleAt(drag.b,x,drag.start,span)
-      seek(m)
+      seek(m,true)
       return
     }
-    if(!b||x<b.x||x>b.end||e.pointerType==='touch'){
+    if(!b||x<b.x||x>b.end||e.pointerType==='touch'||(mode==='scroll'&&api.isPlaying())){
       tooltip.hidden=true;return
     }
     const t=sampleAt(b,x,start,span)
@@ -273,7 +290,9 @@ export function timeline(api){
     }
   }
   for(const evt of ['pointerup','pointercancel','lostpointercapture'])plot.addEventListener(evt,release)
-  return {draw,escape(){
+  return {draw,resetCursor(){
+    if(mode==='scroll')hold=null
+  },escape(){
     if(focused)focus(false)
     else return false
     return true

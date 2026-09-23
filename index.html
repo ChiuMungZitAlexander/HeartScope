@@ -397,6 +397,12 @@ select:focus-visible{outline:2px solid var(--mint)}
     <span id="voltage">0.00 mV</span></div>
    <span id="electrical" title="模拟电活动"></span>
    <div id="chartOptions">
+    <label class="choice"><select id="windowSize" aria-label="每列显示时长" title="每列显示时长，所有导联同步">
+      <option value="beat">单拍</option><option value="2500">2.5 秒</option><option value="5000">5 秒</option><option value="10000">10 秒</option>
+    </select></label>
+    <label class="choice"><select id="mode" aria-label="走纸方式" title="固定波形、扫描或滚动">
+      <option value="fixed">固定</option><option value="sweep">扫描</option><option value="scroll">滚动</option>
+    </select></label>
     <button id="volume" aria-pressed="false" title="在选中导联上叠加相对心室容积"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M6 15c6 0 4-9 9-9s1 7 6 7"/></svg><span>心室容积</span></button>
     <button class="ic" id="focus" title="展开心电图" data-icon="expand" aria-pressed="false"></button>
    </div>
@@ -430,6 +436,7 @@ select:focus-visible{outline:2px solid var(--mint)}
  <h3>导联与心率</h3>
  <p>拖动上方滑杆或点加减号可改变模拟心率。下方的播放倍率只改变观察速度。切换心率会保留当前心动时相，更新每拍时长和波形。</p>
  <p>3×4 的四列共用同一时间段。点击导联名称选中，双击或双点波形放大，再双击返回。12 行视图可纵向比较。右上角的展开键可单独查看心电图，按 Esc 返回。</p>
+ <p>固定模式显示完整波形。扫描模式加亮已扫过的部分。滚动模式将波形向左移动，暂停后可在当前窗口中定位。切换单拍、2.5 秒、5 秒或 10 秒可调整显示范围。</p>
  <p>点击 P、QRS、T 可以跳到对应电活动。按钮跳转到示例时刻，选中导联的实际极值可能在其他时刻。将鼠标移到曲线上可读时间和电压。</p>
  <p>电压单位为 mV。蓝色虚线表示所选导联上叠加的相对心室容积，使用独立的归一化刻度。图形随窗口自适应，不能用实体尺量取毫米数。</p>
  <h3>颜色与图层</h3>

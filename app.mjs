@@ -109,7 +109,7 @@ const canvas=$('heart')
 const view=navigation(canvas,invalidate)
 const labels=annotate($('tags'))
 const trace=timeline({
-  seek,jump,change:invalidate,closePanel:()=>drawer(false),
+  seek,jump,change:invalidate,isPlaying:()=>playing,closePanel:()=>drawer(false),
   focusIcon:on=>setIcon($('focus'),on?'collapse':'expand',on?'返回心脏与心电图':'展开心电图')
 })
 function invalidate(){
@@ -125,7 +125,7 @@ function frame(now){
     labels(project,opts,view)
     $('loading').hidden=true
   }
-  trace.draw(s,t,clock)
+  trace.draw(s,t,clock,playing)
   if(playing)invalidate()
 }
 function play(p){
@@ -133,7 +133,8 @@ function play(p){
   setIcon($('play'),p?'pause':'play',p?'暂停':'播放')
   invalidate()
 }
-function seek(ms){
+function seek(ms,fromChart=false){
+  if(!fromChart)trace.resetCursor()
   t=ms
   play(false)
 }
