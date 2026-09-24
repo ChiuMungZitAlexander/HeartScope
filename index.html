@@ -488,6 +488,10 @@ select:focus-visible{outline:2px solid var(--mint)}
 </div>
 <dialog id="guide">
  <div class="row"><h2>HeartScope 使用说明</h2><button id="close" class="ic" title="关闭" data-icon="close"></button></div>
+ <h3>先看这 55 ms</h3>
+ <p>两颗心脏共用心率、时间轴和视角。默认暂停在 QRS 起点后 105 ms。此时正常侧 QRS 已结束，阻滞侧的右室还在激动。红叉标出右束支传导中断的位置，金色光点示意激动从左侧经室间隔传向右室。</p>
+ <p>点击「分步回放」从 QRS 起点慢放。观察 V1 的第二个向上波峰 R′，再看同一时段 I 和 V6 向下的宽 S 波。点击两条 QRS 时限条可分别定格在两组 QRS 的终点。本例的 85 ms、140 ms 和两者相差的 55 ms 都是示例参数。</p>
+ <p>「重点导联」和「单导联」将两组波形上下排列，3×4 和 12 行视图把它们叠加在同一刻度上。对照时，测量工具显示同一时间段内两组各自的电压变化。</p>
  <h3>旋转与定位</h3>
  <p>拖动旋转，滚轮或双指捏合缩放。按住 Shift 拖动、右键拖动或双指同向移动可平移。双击模型恢复四腔视角。</p>
  <p>空格播放或暂停。拖动心电图，或点击下方的时相名称即可定格。左右方向键每次移动 10 ms。选中三维画布时，方向键改为旋转。暂停时仍可调整视角和图层。</p>
@@ -500,7 +504,8 @@ select:focus-visible{outline:2px solid var(--mint)}
  <h3>颜色与图层</h3>
  <ul><li>蓝色表示右心与肺动脉血流，粉红表示左心与主动脉血流。心脏表面的红色分支是冠状动脉。</li><li>金色光点标记窦房结和房室结。虚线示意心房内的传播，实线示意希氏束、左右束支及末梢分支。心肌泛金表示去极化，淡紫表示心室复极。</li><li>关闭心肌收缩可固定心脏外形，单独观察电活动、瓣膜和血流。关闭心肌与心腔可查看内层结构。标注随视角移动。</li></ul>
  <h3>模型与边界</h3>
- <p>两侧均为窦性心律，演示正常传导和典型完全性右束支阻滞。默认 75 次/分，可调范围为每分钟 60–100 次。12 导联来自参数化合成波形，肢体导联按电压关系推导。没有使用患者记录或三维躯干电场求解。相对心室容积、心肌形变、传导路径、瓣叶及流线均为教学示意。阻滞侧的右室机械延迟假设为 30 ms，粒子只显示跨瓣血流。用于概念演示，不用于诊断。</p>
+ <p>两侧均为窦性心律，演示正常传导和典型成人完全性右束支传导阻滞。默认 75 次/分，可调范围为每分钟 60–100 次。12 导联来自参数化合成波形，肢体导联按电压关系推导。没有使用患者记录或三维躯干电场求解。相对左室容积、心肌形变、传导路径、瓣叶及流线均为教学示意。阻滞侧的右室机械延迟单独假设为 30 ms，粒子只显示跨瓣血流。未经临床验证，不能用于诊断。</p>
+ <p>右束支阻滞的波形特征参考 <a href="https://www.msdmanuals.com/professional/cardiovascular-disorders/specific-cardiac-arrhythmias/bundle-branch-block-and-fascicular-block" target="_blank" rel="noopener">MSD 手册专业版</a>，传导示意参考<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8142372/" target="_blank" rel="noopener">右束支阻滞综述</a>。</p>
  <p>波形参考 <a href="https://ecg.utah.edu/lesson/3" target="_blank" rel="noopener">犹他大学心电图教程</a>。时序参考 <a href="https://cvphysiology.com/heart-disease/hd002b" target="_blank" rel="noopener">等容收缩</a>、<a href="https://cvphysiology.com/heart-disease/hd002c" target="_blank" rel="noopener">快速射血</a>及 <a href="https://openstax.org/books/anatomy-and-physiology/pages/19-3-cardiac-cycle" target="_blank" rel="noopener">OpenStax 心动周期</a>。</p>
  <details><summary>模型来源与开源许可</summary><p>BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International</p><p><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank" rel="noopener">BodyParts3D 4.0</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>。本作品对原始网格进行了选取、焊接、平滑、裁切、重新着色和动态形变，按原网格截面重建了连续主动脉，另行构建了瓣膜、传导与血流示意。</p><p>Three.js 0.187.0</p><pre><!--LICENSE--></pre></details>
 </dialog>
