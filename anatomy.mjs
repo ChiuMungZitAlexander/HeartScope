@@ -60,7 +60,7 @@ void main(){
   gl_Position=projectionMatrix*mv;
 }`
 const fragmentShader=`
-uniform float ms, excitement, ten, A;
+uniform float ms, excitement, ten, A, blocked;
 varying vec3 norm,origin;
 varying float trim;
 varying float kind,depth;
@@ -99,13 +99,20 @@ void main(){
     bool atr=(kind>.5&&kind<2.5)||kind>4.5;
     float y=clamp((origin.y-580.)/300.,0.,1.);
     float sep=1.-smoothstep(36.,120.,abs(origin.x-(650.+38.*y)));
-    float ventricularLag=mix(245.-35.*y,174.+32.*y,sep)+.025*abs(origin.z);
+    float ventricularLag=min(245.,mix(245.-35.*y,174.+32.*y,sep)+.025*abs(origin.z));
+    // In the oblique atlas frame the RV lies at lower x. The slow front
+    // travels from the septum out to the free wall, across and behind the apex.
+    float right=kind>3.5?1.:(kind>2.5?0.:1.-smoothstep(641.+66.*y,709.+66.*y,origin.x));
+    float late=atr?0.:blocked*right;
+    float transit=clamp((688.+32.*y-origin.x)/282.,0.,1.);
+    float arrival=min(300.,215.+83.*transit+.028*abs(origin.z));
+    ventricularLag=mix(ventricularLag,arrival,late);
     float lag=atr?min(102.,distance(origin,vec3(474.,289.,128.))*.183)
                  :ventricularLag;
-    float activeWave=wave(ms-lag,atr?18.:20.)*smoothstep(-10.,2.,ms-lag);
-    float recover=atr?0.:wave(ms-381.-(origin.y-555.)*.145,31.);
+    float activeWave=wave(ms-lag,atr?18.:14.)*smoothstep(-5.,2.,ms-lag);
+    float recover=atr?0.:wave(ms-381.-(origin.y-555.)*.145-20.*late,31.);
     float f=kind<2.5?1.:.46;
-    c=mix(c,vec3(1.,.73,.28),.65*f*activeWave);
+    c=mix(c,vec3(1.,.75,.27),mix(.65,.95,late)*f*activeWave);
     c=mix(c,vec3(.77,.66,1.),.36*recover*f);
   }
   gl_FragColor=vec4(c,clamp(.5+depth/1600.,.015,.99));
@@ -163,7 +170,7 @@ function geometry(entry){
   geo.computeVertexNormals()
   return geo
 }
-export function anatomy(canvas,data){
+export function anatomy(canvas,data,blocked=false){
   const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'})
   renderer.autoClear=false
   renderer.setClearColor(0,0)
@@ -172,8 +179,8 @@ export function anatomy(canvas,data){
   camera.updateMatrixWorld()
   const rig=new T.Group(),overlay=new T.Scene()
   overlay.add(rig)
-  const electric=makeElectric(T,rig,point),flow=makeFlow(T,rig,point)
-  const u={rvKTE:{value:new T.Vector3()},ms:{value:0},A:{value:0},k:{value:0},ten:{value:0},early:{value:0},excitement:{value:1}}
+  const electric=makeElectric(T,rig,point,blocked),flow=makeFlow(T,rig,point)
+  const u={blocked:{value:Number(blocked)},rvKTE:{value:new T.Vector3()},ms:{value:0},A:{value:0},k:{value:0},ten:{value:0},early:{value:0},excitement:{value:1}}
   const mat=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:u,side:T.DoubleSide})
   const cu={onLayer:{value:new T.Vector4()},opacity:{value:.56}}
   const layers=['wall','cavity','vessels','coronary'].map((name,i)=>{
