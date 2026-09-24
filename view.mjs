@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {BLOCK_SITE} from '@heart/electric'
 const $=id=>document.getElementById(id)
 const bound=(x,a,b)=>Math.min(b,Math.max(a,x))
 function axis(x,y,z,r){return new T.Quaternion().setFromAxisAngle(new T.Vector3(x,y,z),r)}
@@ -13,7 +14,8 @@ function anatomical(reverse){
   const matrix=new T.Matrix4().makeBasis(R,U,front)
   return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeRotationZ(reverse?Math.PI:0).premultiply(new T.Matrix4().makeRotationX(-Math.PI/2)).multiply(matrix))
 }
-export function navigation(canvas,change){
+export function navigation(primary,change,peer){
+  const visibleCanvas=()=>primary.clientWidth?primary:peer??primary
   const view={q:new T.Quaternion(),zoom:1,dx:0,dy:0}
   const targets=[view.q.clone(),anatomical(false),anatomical(true)]
   const buttons=Array.from(document.querySelectorAll('[data-view]'))
@@ -21,6 +23,7 @@ export function navigation(canvas,change){
   let transition=0
   const select=i=>buttons.forEach((b,j)=>b.setAttribute('aria-pressed',i===j))
   function refresh(){
+    const canvas=visibleCanvas()
     const w=canvas.clientWidth,h=canvas.clientHeight
     view.dx=bound(view.dx,-w*.47,w*.47);view.dy=bound(view.dy,-h*.47,h*.47)
     $('scale').textContent=Math.round(view.zoom*100)+'%'
@@ -50,58 +53,64 @@ export function navigation(canvas,change){
   function rotate(x,y){
     ++transition
     select(-1)
+    const canvas=visibleCanvas()
     const scale=3.4/Math.min(canvas.clientWidth,canvas.clientHeight)
     view.q.premultiply(axis(1,0,0,y*scale)).premultiply(axis(0,1,0,x*scale)).normalize()
     refresh()
   }
-  const pointers=new Map()
-  const pair=()=>{
-    const [a,b]=[...pointers.values()]
-    return [(a.x+b.x)*.5,(a.y+b.y)*.5,Math.max(2,Math.hypot(b.x-a.x,b.y-a.y))]
-  }
-  let tap=null
-  canvas.addEventListener('pointerdown',e=>{
-    if(e.button>2)return
-    ++transition
-    canvas.setPointerCapture(e.pointerId)
-    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,pan:e.button!==0||e.shiftKey,moved:false})
-    if(pointers.size>1){tap=null;for(const p of pointers.values())p.moved=true}
-  })
-  canvas.addEventListener('pointermove',e=>{
-    const p=pointers.get(e.pointerId);if(!p)return
-    const dx=e.clientX-p.x,dy=e.clientY-p.y
-    const prev=pointers.size===2?pair():null
-    if(dx||dy)p.moved=true
-    p.x=e.clientX;p.y=e.clientY
-    if(prev){
-      const [x,y,dist]=pair(),r=canvas.getBoundingClientRect()
-      view.dx+=x-prev[0];view.dy+=y-prev[1]
-      zoom(dist/prev[2],x-r.left-r.width*.5,y-r.top-r.height*.5)
-    }else if(pointers.size===1){
-      if(p.pan||e.shiftKey){view.dx+=dx;view.dy+=dy;refresh()}
-      else rotate(dx,dy)
+  // One shared camera, with pointer capture and pinch state per viewport.
+  function bind(canvas){
+    const pointers=new Map()
+    const pair=()=>{
+      const [a,b]=[...pointers.values()]
+      return [(a.x+b.x)*.5,(a.y+b.y)*.5,Math.max(2,Math.hypot(b.x-a.x,b.y-a.y))]
     }
-  })
-  function release(e){
-    const p=pointers.get(e.pointerId)
-    if(e.type==='pointerup'&&p&&!p.moved&&e.pointerType==='touch'){
-      if(tap&&performance.now()-tap.t<340&&Math.hypot(tap.x-p.x,tap.y-p.y)<36){reset(0);tap=null}
-      else tap={t:performance.now(),x:p.x,y:p.y}
+    let tap=null
+    canvas.addEventListener('pointerdown',e=>{
+      if(e.button>2)return
+      ++transition
+      canvas.setPointerCapture(e.pointerId)
+      pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,pan:e.button!==0||e.shiftKey,moved:false})
+      if(pointers.size>1){tap=null;for(const p of pointers.values())p.moved=true}
+    })
+    canvas.addEventListener('pointermove',e=>{
+      const p=pointers.get(e.pointerId);if(!p)return
+      const dx=e.clientX-p.x,dy=e.clientY-p.y
+      const prev=pointers.size===2?pair():null
+      if(dx||dy)p.moved=true
+      p.x=e.clientX;p.y=e.clientY
+      if(prev){
+        const [x,y,dist]=pair(),r=canvas.getBoundingClientRect()
+        view.dx+=x-prev[0];view.dy+=y-prev[1]
+        zoom(dist/prev[2],x-r.left-r.width*.5,y-r.top-r.height*.5)
+      }else if(pointers.size===1){
+        if(p.pan||e.shiftKey){view.dx+=dx;view.dy+=dy;refresh()}
+        else rotate(dx,dy)
+      }
+    })
+    function release(e){
+      const p=pointers.get(e.pointerId)
+      if(e.type==='pointerup'&&p&&!p.moved&&e.pointerType==='touch'){
+        if(tap&&performance.now()-tap.t<340&&Math.hypot(tap.x-p.x,tap.y-p.y)<36){reset(0);tap=null}
+        else tap={t:performance.now(),x:p.x,y:p.y}
+      }
+      pointers.delete(e.pointerId)
     }
-    pointers.delete(e.pointerId)
+    for(const evt of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(evt,release)
+    canvas.addEventListener('dblclick',()=>reset(0))
+    canvas.addEventListener('contextmenu',e=>e.preventDefault())
+    canvas.addEventListener('wheel',e=>{
+      e.preventDefault()
+      const r=canvas.getBoundingClientRect(),dy=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?r.height:1)
+      zoom(Math.exp(-bound(dy,-170,170)*(e.ctrlKey?.009:.00155)),e.clientX-r.left-r.width*.5,e.clientY-r.top-r.height*.5)
+    },{passive:false})
+    canvas.addEventListener('keydown',e=>{
+      const p={ArrowLeft:[-30,0],ArrowRight:[30,0],ArrowUp:[0,-30],ArrowDown:[0,30]}[e.key]
+      if(p){rotate(...p);e.preventDefault();e.stopPropagation()}
+    })
   }
-  for(const evt of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(evt,release)
-  canvas.addEventListener('dblclick',()=>reset(0))
-  canvas.addEventListener('contextmenu',e=>e.preventDefault())
-  canvas.addEventListener('wheel',e=>{
-    e.preventDefault()
-    const r=canvas.getBoundingClientRect(),dy=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?r.height:1)
-    zoom(Math.exp(-bound(dy,-170,170)*(e.ctrlKey?.009:.00155)),e.clientX-r.left-r.width*.5,e.clientY-r.top-r.height*.5)
-  },{passive:false})
-  canvas.addEventListener('keydown',e=>{
-    const p={ArrowLeft:[-30,0],ArrowRight:[30,0],ArrowUp:[0,-30],ArrowDown:[0,30]}[e.key]
-    if(p){rotate(...p);e.preventDefault();e.stopPropagation()}
-  })
+  bind(primary)
+  if(peer)bind(peer)
   $('home').onclick=()=>reset(0)
   $('plus').onclick=()=>zoom(1.2)
   $('minus').onclick=()=>zoom(1/1.2)
@@ -118,10 +127,12 @@ const valves=[
  ['肺动脉瓣','PV',[648,552,244,3],0],['主动脉瓣','AV',[688,506,78,3],1]
 ]
 const nodes=[['窦房结','SA',[474,289,128],2],['房室结','AV',[609,516,-57],2]]
-export function annotate(canvas,jump){
-  const target={RA:40,LA:78,RV:214,LV:214,SA:4,AV:116,MV:622,TV:622,PV:324}
+const bundleLeft=['左束支','LBB',[718,803,21],2]
+const fast=[['右束支','RBB',BLOCK_SITE,2],bundleLeft]
+const interrupted=[['阻滞点','RBB',BLOCK_SITE,3],bundleLeft]
+export function annotate(canvas,jump,heart=$('heart'),blocked=false){
+  const target={RBB:blocked?265:181,LBB:193,RA:40,LA:78,RV:blocked?265:214,LV:214,SA:4,AV:116,MV:622,TV:622,PV:324}
   const clicks=[]
-  const heart=$('heart')
   function hit(e){
     const r=heart.getBoundingClientRect()
     const x=e.clientX-r.left,y=e.clientY-r.top
@@ -144,20 +155,20 @@ export function annotate(canvas,jump){
   })
   heart.addEventListener('pointercancel',()=>down=null)
   const g=canvas.getContext('2d')
-  return function draw(project,opts,view){
+  return function draw(project,opts,view,paired=false){
     const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1)
     if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
       canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)
       g.setTransform(dpr,0,0,dpr,0,0)
     }
     clicks.length=0;g.clearRect(0,0,w,h)
-    if(!opts.labels)return
-    const labels=opts.wall||opts.cavity?chambers:opts.valves?valves:opts.electric?nodes:[]
+    if(!opts.labels || (paired && w<290))return
+    const labels=paired&&opts.electric?(blocked?interrupted:fast):opts.wall||opts.cavity?chambers:opts.valves?valves:opts.electric?nodes:[]
     const cx=w/2+view.dx
     const width=bound(Math.min(w/1140,h/1078)*535*view.zoom,w*.21,w*.39)
-    const size=w<590?12:w<850?14:16
+    const size=paired?(w<435?11:13):w<590?12:w<850?14:16
     const font='"Avenir Next","PingFang SC","Microsoft YaHei",sans-serif'
-    const items=labels.map(([name,abbr,p,i])=>({name,abbr,pos:project(p),color:['#79d9ff','#ffacb8','#ffd170'][i]})).filter(({pos:[x,y]})=>x>4&&x<w-4&&y>14&&y<h-14)
+    const items=labels.map(([name,abbr,p,i])=>({name,abbr,pos:project(p),color:['#79d9ff','#ffacb8','#ffd170','#ff958d'][i]})).filter(({pos:[x,y]})=>x>4&&x<w-4&&y>14&&y<h-14)
     items.sort((a,b)=>a.pos[0]-b.pos[0])
     for(const dir of [-1,1]){
       const list=items.filter((p,i)=>items.length===1?(p.pos[0]<w/2?-1:1)===dir:(i<items.length/2?-1:1)===dir).sort((a,b)=>a.pos[1]-b.pos[1])
@@ -165,7 +176,8 @@ export function annotate(canvas,jump){
       for(let idx=0;idx<list.length;idx++){
         const {name,abbr,pos:[x,y],color}=list[idx]
         const tx=bound(cx+width*dir,size*name.length+14,w-size*name.length-14)
-        let ty=bound(y,Math.max(82,prev+54),h-93-(list.length-idx-1)*54)
+        const top=paired?24:82, bottom=paired?35:93
+        let ty=bound(y,Math.max(top,prev+54),h-bottom-(list.length-idx-1)*54)
         if(list.length===2&&list[1].pos[1]-list[0].pos[1]<60&&idx===0)ty=Math.max(82,ty-30)
         prev=ty
         const gap=(tx-x)*dir
@@ -176,9 +188,13 @@ export function annotate(canvas,jump){
         g.shadowColor='#041322';g.shadowBlur=4
         g.lineWidth=1
         g.strokeStyle='#c1daedac';g.beginPath();g.moveTo(tx-dir*9,ty)
-        g.lineTo(x+(tx-x)*.46,ty);g.lineTo(x,y);g.stroke()
-        g.beginPath();g.arc(x,y,3.25,0,Math.PI*2);g.fillStyle='#e3f4ff';g.fill()
-        g.lineWidth=1.5;g.strokeStyle='#091a2c';g.stroke()
+        const marker=blocked&&abbr==='RBB'
+        const inset=marker?Math.min(gap-2,Math.max(7,h*view.zoom*.023)):0
+        g.lineTo(x+(tx-x)*.46,ty);g.lineTo(x+dir*inset,y);g.stroke()
+        if(!marker){
+          g.beginPath();g.arc(x,y,3.25,0,Math.PI*2);g.fillStyle='#e3f4ff';g.fill()
+          g.lineWidth=1.5;g.strokeStyle='#091a2c';g.stroke()
+        }
         g.textAlign=dir<0?'right':'left'
         g.fillStyle='#ecf6ff';g.font='550 '+size+'px '+font;g.fillText(name,tx,ty+4)
         g.font='600 '+(size-3)+'px '+font;g.fillStyle=color;g.fillText(abbr,tx,ty+size+7)
