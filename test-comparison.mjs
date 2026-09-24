@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {traceBoxes,qrsTiming,feature,comparisonMoment,keyLeads} from './comparison.mjs'
+import {traceBoxes,qrsTiming,feature,comparisonMoment,keyLeads,sideDetail} from './comparison.mjs'
 import {sampleAt} from './signal.mjs'
 import {rhythm} from './rhythm.mjs'
 
@@ -34,3 +34,15 @@ for(const scene of ['normal','rbbb','compare']){
   }
 }
 console.log('PASS · 3 cases × 4 layouts · paired ECG coordinates and QRS alignment')
+
+import {withRightDelay} from './cycle.mjs'
+for(const bpm of [60,75,100]){
+  const clock=rhythm(bpm)
+  const at=t=>withRightDelay(clock.state(clock.fromRef(t)),clock)
+  const late=at(265)
+  assert.ok(late.sl>0 && late.rv.sl===0)
+  assert.equal(sideDetail(late)[0],'左室开始射血')
+  assert.equal(sideDetail(at(300)),null)
+  assert.equal(sideDetail(at(500))[0],'左室等容舒张')
+  assert.equal(sideDetail(at(570))[0],'左室开始充盈')
+}

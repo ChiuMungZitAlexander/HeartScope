@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#081524">
-<title>HeartScope · 正常心动周期与 12 导联 · v0.2</title>
+<title>HeartScope · 正常传导与右束支阻滞对照 · v0.3</title>
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:dark;--fg:#edf5ff;--muted:#a1b5cd;--dim:#819ab5;--mint:#6de9d6;--line:#20354b;--raised:#12273b;--blue:#84d9ff;--pink:#ff9eac;--gold:#ffcf74;--pad:clamp(18px,2.05vw,38px);--bar:clamp(56px,7.5dvh,74px);--lower:clamp(152px,20.6dvh,226px);--side:clamp(266px,21vw,332px);--family:"Avenir Next","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
@@ -355,14 +355,20 @@ select:focus-visible{outline:2px solid var(--mint)}
 #app[data-layout=list] #electrical{display:none}
 @media(max-width:1190px){#electrical{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+<!--COMPARE_STYLE-->
 </style>
 </head>
 <body>
-<div id="app">
+<div id="app" data-scene="compare">
 <header>
- <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 18C-.5 6 12 1 20 10 28 1 40.5 6 36 18M7 24l13 12 12-11"/><path d="M2 20h11l4-8 5 16 4.5-10 2 2H38"/></svg>HeartScope<small>v0.2</small></div>
- <i class="divider"></i><h1>正常心动周期</h1>
- <div class="rhythm"><i class="led"></i><span>正常窦性心律</span></div>
+ <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 18C-.5 6 12 1 20 10 28 1 40.5 6 36 18M7 24l13 12 12-11"/><path d="M2 20h11l4-8 5 16 4.5-10 2 2H38"/></svg>HeartScope<small>v0.3</small></div>
+ <i class="divider"></i>
+ <nav id="scenes" class="seg" aria-label="观察模式">
+  <button data-scene="compare" aria-pressed="true"><svg viewBox="0 0 24 20"><rect x="1" y="2" width="9" height="16" rx="1.5"/><rect x="14" y="2" width="9" height="16" rx="1.5"/></svg>同步对照</button>
+  <button data-scene="normal" aria-pressed="false">正常传导</button>
+  <button data-scene="rbbb" aria-pressed="false" title="完全性右束支传导阻滞">右束支阻滞</button>
+ </nav>
+ <div class="rhythm"><i class="led"></i><span>窦性心律</span></div>
  <div id="rateBox">
   <button id="slower" title="心率减少 1 次/分" data-icon="minus"></button>
   <label class="pulseValue" for="bpm"><output id="rateValue">75</output> bpm</label>
@@ -372,22 +378,39 @@ select:focus-visible{outline:2px solid var(--mint)}
  <div id="tools"><button id="panelOpen" aria-controls="panel" aria-expanded="false" class="ic" data-icon="layers">图层</button><button id="help" class="ic" title="操作说明与模型来源" data-icon="info"></button><button id="full" class="ic" title="全屏" data-icon="expand"></button></div>
 </header>
 <main id="stage" aria-label="可旋转的心脏模型">
- <canvas id="heart" tabindex="0" aria-label="心脏三维模型。点击标注定位，拖动或按方向键旋转，滚轮缩放，双击复位"></canvas><canvas id="tags" aria-hidden="true"></canvas>
+ <div id="hearts">
+  <section class="pane" id="standard">
+   <div class="caseTitle"><strong>正常传导</strong><span>QRS <b>85</b> ms</span></div>
+   <div class="surface"><canvas id="heart" tabindex="0" aria-label="正常传导心脏模型。拖动或按方向键旋转，滚轮缩放，双击复位"></canvas><canvas id="tags" aria-hidden="true"></canvas></div>
+  </section>
+  <section class="pane" id="blocked">
+   <div class="caseTitle"><strong>完全性右束支<span>传导</span>阻滞</strong><span>QRS <b>140</b> ms</span></div>
+   <div class="surface"><canvas id="heartB" tabindex="0" aria-label="完全性右束支传导阻滞心脏模型。拖动或按方向键旋转，滚轮缩放，双击复位"></canvas><canvas id="tagsB" aria-hidden="true"></canvas></div>
+  </section>
+ </div>
  <nav id="view" aria-label="视角"><button data-view="0" aria-pressed="true">四腔视角</button><button data-view="1" aria-pressed="false">前面观</button><button data-view="2" aria-pressed="false">后面观</button></nav>
  <button id="labels" data-icon="tag" aria-pressed="true" title="显示或隐藏解剖标注">标注</button>
  <div id="hint" class="hint"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg><span id="gestures">点击标注定位　拖动旋转　滚轮缩放</span></div>
  <button id="miniPhase"><span>心室射血</span><b>瓣膜状态</b></button>
  <div class="zoom"><button id="minus" class="ic" data-icon="minus" title="缩小"></button><span id="scale">100%</span><button id="plus" class="ic" data-icon="plus" title="放大"></button><i class="divider"></i><button id="home" class="ic" data-icon="center" title="重置视角"></button></div>
+ <div id="linked"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7m2.2 5.8a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>视角联动</div>
  <div id="empty" hidden>当前没有可见的结构 <button id="showAll">恢复图层</button></div>
  <div role="status" id="loading">正在载入三维心脏…</div>
 </main>
+<section id="lesson" aria-label="同刻对照解读">
+  <div class="row lessonTime"><span>距 QRS 起点</span><output id="sinceQRS"></output></div>
+  <h2 id="pointTitle"></h2>
+  <p id="pointBody"></p>
+</section>
 <div id="shade" hidden></div>
 <aside id="panel" aria-label="心动时相与图层">
  <section id="moment">
  <button id="panelClose" class="ic" title="关闭图层" data-icon="close"></button>
+ <div class="sideCaption">阻滞侧瓣膜</div>
  <div class="row"><h2 id="phase">心室射血</h2><span id="elapsed">324 ms</span></div>
  <p id="explain"></p>
- <div class="gates"><div title="二尖瓣与三尖瓣"><span>房室瓣</span><b id="av">关闭</b></div><div title="主动脉瓣与肺动脉瓣"><span>半月瓣</span><b id="sl" class="open">开放</b></div></div>
+ <div class="gates"><div title="二尖瓣与三尖瓣"><span id="avName">房室瓣</span><b id="av">关闭</b></div><div title="主动脉瓣与肺动脉瓣"><span id="slName">半月瓣</span><b id="sl" class="open">开放</b></div></div>
+ <div id="rightGates" class="gates"><div><span>三尖瓣</span><b id="tricuspid"></b></div><div><span>肺动脉瓣</span><b id="pulmonary"></b></div></div>
  </section>
  <section id="layers">
   <div class="row"><h3>模型图层</h3><button id="restore" class="reset">恢复默认</button></div>
@@ -401,6 +424,7 @@ select:focus-visible{outline:2px solid var(--mint)}
   <div id="ribbon">
    <div class="leadTitle"><svg viewBox="0 0 24 24"><path d="M1 12h5l4-10 4.5 20 3.5-10h5"/></svg><strong>12 导联</strong></div>
    <div id="layouts" class="seg" role="group" aria-label="心电图布局">
+    <button data-layout="key" aria-pressed="false" title="V1、I、V6">重点导联</button>
     <button data-layout="grid" aria-pressed="true" title="3 行 4 列同步对照"><svg viewBox="0 0 22 18"><rect x="1" y="1.5" width="20" height="15" rx="1"/><path d="M6 2v14M11 2v14M16 2v14M1 6.5h20M1 11.5h20"/></svg>3×4</button>
     <button data-layout="list" aria-pressed="false" title="12 行同步波形"><svg viewBox="0 0 20 18"><path d="M1 3h18M1 7h18M1 11h18M1 15h18"/></svg>12 行</button>
     <button data-layout="single" aria-pressed="false" title="单导联放大"><svg viewBox="0 0 22 18"><path d="M1 10h5L9 2l4 14 3-8 2 2h3"/></svg>单导联</button>
@@ -415,7 +439,7 @@ select:focus-visible{outline:2px solid var(--mint)}
     <label class="choice"><select id="mode" aria-label="走纸方式" title="固定波形、扫描或滚动">
       <option value="fixed">固定</option><option value="sweep">扫描</option><option value="scroll">滚动</option>
     </select></label>
-    <button id="volume" aria-pressed="false" title="在选中导联上叠加相对心室容积"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M6 15c6 0 4-9 9-9s1 7 6 7"/></svg><span>心室容积</span></button>
+    <button id="volume" aria-pressed="false" title="在选中导联上叠加相对左室容积"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M6 15c6 0 4-9 9-9s1 7 6 7"/></svg><span>左室容积</span></button>
     <button id="measure" aria-pressed="false" title="测量两点间的时间和电压差"><svg viewBox="0 0 24 24"><path d="M2 15.5 15.5 2 22 8.5 8.5 22ZM6 12l2.2 2.2M9.5 8.5l2.2 2.2M13 5l2.2 2.2"/></svg><span>测量</span></button>
     <button class="ic" id="focus" title="展开心电图" data-icon="expand" aria-pressed="false"></button>
    </div>
@@ -429,9 +453,11 @@ select:focus-visible{outline:2px solid var(--mint)}
     <div id="waveKeys" role="group" aria-label="定位电活动">
      <button data-wave="49" title="P 波，心房去极化">P 波</button>
      <button data-wave="193" title="QRS 波群，心室去极化">QRS</button>
+     <button data-wave="265" title="V1 或 V2 的末段 R′ 峰">R′</button>
      <button data-wave="412" title="T 波，心室复极">T 波</button>
     </div>
     <div id="measurement" hidden><span></span><button id="clear" title="清除测量" data-icon="close"></button></div>
+    <span id="bandKey">多出的 55 ms</span>
     <span id="tip">双击波形放大</span>
   </div>
  </section>
@@ -452,11 +478,11 @@ select:focus-visible{outline:2px solid var(--mint)}
  <p>3×4 的四列共用同一时间段。点击导联名称选中，双击或双点波形放大，再双击返回。12 行视图可纵向比较。右上角的展开键可单独查看心电图，按 Esc 返回。</p>
  <p>固定模式显示完整波形。扫描模式加亮已扫过的部分。滚动模式将波形向左移动，暂停后可在当前窗口中定位。切换单拍、2.5 秒、5 秒或 10 秒可调整显示范围。</p>
  <p>点击 P、QRS、T 或模型上的房室标注可以跳到对应电活动。标注跳转到示例时刻，选中导联的实际极值可能在其他时刻。将鼠标移到曲线上可读时间和电压。点击测量后，在一条导联上拖出区间或依次点两次，读取时间差和电压差的绝对值。按 Esc 或再次点击测量退出。</p>
- <p>电压单位为 mV。蓝色虚线表示所选导联上叠加的相对心室容积，使用独立的归一化刻度。图形随窗口自适应，不能用实体尺量取毫米数。</p>
+ <p>电压单位为 mV。蓝色虚线表示所选导联上叠加的相对左室容积，使用独立的归一化刻度。图形随窗口自适应，不能用实体尺量取毫米数。</p>
  <h3>颜色与图层</h3>
  <ul><li>蓝色表示右心与肺动脉血流，粉红表示左心与主动脉血流。心脏表面的红色分支是冠状动脉。</li><li>金色光点标记窦房结和房室结。虚线示意心房内的传播，实线示意希氏束、左右束支及末梢分支。心肌泛金表示去极化，淡紫表示心室复极。</li><li>关闭心肌收缩可固定心脏外形，单独观察电活动、瓣膜和血流。关闭心肌与心腔可查看内层结构。标注随视角移动。</li></ul>
  <h3>模型与边界</h3>
- <p>本版只演示正常窦性心律，默认 75 次/分，可调范围为每分钟 60–100 次。12 导联来自参数化合成波形，肢体导联按电压关系推导。没有使用患者记录或三维躯干电场求解。相对心室容积、心肌形变、传导路径、瓣叶及流线均为教学示意。左右心同类瓣膜按相同时刻开合，粒子只显示跨瓣血流。用于概念演示，不用于诊断。</p>
+ <p>两侧均为窦性心律，演示正常传导和典型完全性右束支阻滞。默认 75 次/分，可调范围为每分钟 60–100 次。12 导联来自参数化合成波形，肢体导联按电压关系推导。没有使用患者记录或三维躯干电场求解。相对心室容积、心肌形变、传导路径、瓣叶及流线均为教学示意。阻滞侧的右室机械延迟假设为 30 ms，粒子只显示跨瓣血流。用于概念演示，不用于诊断。</p>
  <p>波形参考 <a href="https://ecg.utah.edu/lesson/3" target="_blank" rel="noopener">犹他大学心电图教程</a>。时序参考 <a href="https://cvphysiology.com/heart-disease/hd002b" target="_blank" rel="noopener">等容收缩</a>、<a href="https://cvphysiology.com/heart-disease/hd002c" target="_blank" rel="noopener">快速射血</a>及 <a href="https://openstax.org/books/anatomy-and-physiology/pages/19-3-cardiac-cycle" target="_blank" rel="noopener">OpenStax 心动周期</a>。</p>
  <details><summary>模型来源与开源许可</summary><p>BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International</p><p><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank" rel="noopener">BodyParts3D 4.0</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>。本作品对原始网格进行了选取、焊接、平滑、裁切、重新着色和动态形变，按原网格截面重建了连续主动脉，另行构建了瓣膜、传导与血流示意。</p><p>Three.js 0.187.0</p><pre><!--LICENSE--></pre></details>
 </dialog>

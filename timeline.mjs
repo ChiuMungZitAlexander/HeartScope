@@ -1,6 +1,6 @@
 import {phases} from './cycle.mjs'
 import {LEADS,QRS_START,NORMAL_END,RBBB_END} from './leads.mjs'
-import {traceBoxes,feature,keyLeads,focusLead} from './comparison.mjs'
+import {traceBoxes,feature,keyLeads,focusLead,sideDetail} from './comparison.mjs'
 import {signals,wrap,sampleAt} from './signal.mjs'
 
 const $=id=>document.getElementById(id)
@@ -116,11 +116,13 @@ export function timeline(api){
     hold=null;clearMeasure();redraw()
   }
   function detail(s,time){
-    if(lastPhase!==s.phase){
-      lastPhase=s.phase
-      text('phase',phases[s.phase][1])
-      text('explain',phases[s.phase][2])
-      $('miniPhase').firstElementChild.textContent=phases[s.phase][1]
+    const phaseKey=s.phase*10+(s.rv?.phase??0)
+    if(lastPhase!==phaseKey){
+      lastPhase=phaseKey
+      const [name,explain]=sideDetail(s)??phases[s.phase].slice(1)
+      text('phase',name)
+      text('explain',explain)
+      $('miniPhase').firstElementChild.textContent=name
       stops.forEach((b,i)=>{
         b.classList.toggle('current',i===s.phase)
         b.setAttribute('aria-current',i===s.phase?'step':'false')
@@ -145,7 +147,7 @@ export function timeline(api){
     text('ms',String(ms));text('elapsed',ms+' ms')
     text('voltage',reading(selected,time))
     plot.setAttribute('aria-valuenow',ms)
-    plot.setAttribute('aria-valuetext',LEADS[selected]+' 导联，'+ms+' 毫秒，'+reading(selected,time)+'，'+phases[s.phase][1])
+    plot.setAttribute('aria-valuetext',LEADS[selected]+' 导联，'+ms+' 毫秒，'+reading(selected,time)+'，'+$('phase').textContent)
   }
   const voltageY=(box,v)=>box.mid-v*box.h*.335
   const xAt=(box,t)=>box.x+(t-start)*box.w/span
@@ -363,7 +365,7 @@ export function timeline(api){
     const isDouble=tap&&tap.lead===b.lead&&performance.now()-tap.time<350&&Math.hypot(x-tap.x,y-tap.y)<20
     if(isDouble&&!measure){
       tap=null
-      setLayout(layout==='single'?previous:'single')
+      setLayout(layout==='single'?(previous==='key'&&!keyLeads.includes(selected)?'grid':previous):'single')
       return
     }
     tap=null

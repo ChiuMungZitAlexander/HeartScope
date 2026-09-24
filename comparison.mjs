@@ -50,3 +50,15 @@ export function feature(lead){
   if(lead===6||lead===7)return ['R′',R_PRIME]
   if(lead===0||lead===11)return ['宽 S',254]
 }
+
+// The bottom transport follows the reference (left ventricular) phases.
+// Never describe bilateral ejection if the two outflow valves disagree.
+export function sideDetail(s){
+  if(!s.rv)return null
+  if(s.phase===2)return ['心室激动','左束支继续下传，激动经室间隔心肌传向右室。']
+  if(s.phase===3&&s.rv.phase===2)return ['左室等容收缩','二尖瓣已经关闭，三尖瓣仍在关闭过程中。两个心室都还没有射血。']
+  if(s.phase===4&&s.rv.phase===3)return ['左室开始射血','主动脉瓣已开始开放。右室仍在等容收缩，肺动脉瓣尚未开放。']
+  if(s.phase===5&&s.rv.phase===4)return ['左室等容舒张','左室已结束射血，右室仍在经肺动脉瓣射血。']
+  if(s.phase===6&&s.rv.phase===5)return ['左室开始充盈','二尖瓣开始开放，右室仍在等容舒张，三尖瓣尚未开放。']
+  return null
+}
