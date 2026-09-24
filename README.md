@@ -4,7 +4,7 @@
 
 ## 第一次看什么
 
-用支持 WebGL 2 和 import map 的新版桌面浏览器打开 `HeartScope-v0.3.html`。如果拿到的是源码，请先按下文构建。
+用支持 WebGL 2 的新版桌面浏览器直接打开 `HeartScope-v0.3.html`。如果拿到的是源码，请先按下方的开发指南构建。
 
 1. 默认以 75 次/分暂停在第 265 ms，距 QRS 起点 105 ms。青色代表正常传导，橙色代表阻滞。先看 V1 的第二个向上波峰 R′，再沿着相同的阴影时间段看 I、V6 的宽 S 波。
 2. 点击「分步回放」。从 QRS 起点以 0.1 倍速观察激动经左束支、室间隔传向右室的过程。红叉标出示例中的阻滞位置。回放依次停留在传导早期、正常 QRS 终点、V1 的 R′ 峰、阻滞 QRS 终点和复极阶段。可随时拖动波形接管播放。
@@ -20,29 +20,51 @@
 5. 点击模型上的文字标注或下方的时相按钮，观察对应电活动。房室标注跳转到代表性时刻。双击三维模型复位，按住 Shift 拖动或右键拖动可平移，滚轮或双指捏合缩放。12 行模式和窄屏可从顶部打开图层。
 6. 空格切换播放和暂停，左右键每次移动 10 ms。选中波形后上下键切换导联。三维画布获得焦点时方向键控制旋转。Esc 依次关闭弹层、测量、心电图展开视图。
 
-## 本地构建
+## 本地开发
 
-沿用 v0.1 的 Three.js 0.187.0，无新增运行依赖。本地在 Node.js 24 环境验证。解压源码包，进入项目目录后执行以下命令。
+项目使用 [Bun](https://bun.com/docs/installation) 和严格模式的 TypeScript。CI 按 `package.json` 中的 `packageManager` 固定 Bun 1.5.0，开发时建议使用同一版本。依赖由 `bun.lock` 锁定。
 
 ```sh
-npm ci --ignore-scripts
-npm test
-npm run build
+bun install --frozen-lockfile --ignore-scripts
+bun run dev
 ```
 
-`npm run mesh` 是可选步骤，可从随附的 OBJ 子集重新生成 heart.json。构建脚本将 Three.js、模块、几何数据和许可嵌入单文件 `HeartScope-v0.3.html`。`index.html` 是构建模板。
+打开 [本地预览](http://127.0.0.1:3000/)。保存 TypeScript、CSS 或 HTML 后刷新浏览器即可查看改动。可用 `PORT=3001 bun run dev` 更换端口。修改预览脚本或包版本后请重启服务。
 
-| 模块 | 职责 |
+### 检查与构建
+
+| 命令 | 用途 |
 | --- | --- |
-| app.mjs / index.html / compare.css | 对照界面、播放状态、心率、图层和按键 |
-| cycle.mjs / rhythm.mjs | 75 次/分参考心动周期、时钟变换、容积、形变与跨瓣流量 |
-| leads.mjs / signal.mjs | 模拟电压、周期缓存、波形坐标和时间定位 |
-| comparison.mjs | 共享时标、波形坐标、关键时刻、双侧时相说明和分步回放 |
-| timeline.mjs | 四种布局、三种显示方式、波形游标、导联选择和双点测量 |
-| view.mjs / anatomy.mjs | 旋转手势、标注联动、三维网格形变、着色与透视合成 |
-| electric.mjs / flow.mjs | 电传导网络、瓣叶、跨瓣流线和粒子 |
-| prepare.mjs / heart.json | 网格的焊接、平滑、裁切、重建与量化 |
-| test*.mjs | 心动时序、瓣膜和粒子、心率变换、导联关系及波形坐标测试 |
+| `bun run format` | 用 Bun 格式化源码、样式、页面和配置 |
+| `bun run format:check` | 检查格式，不改文件 |
+| `bun run lint` | 用 Oxlint 检查代码，警告和显式 `any` 都会导致失败 |
+| `bun run typecheck` | 分别检查浏览器代码和 Bun 脚本、测试 |
+| `bun test` | 运行心动时序、心电图、三维运动及离线包测试 |
+| `bun run mesh:check` | 从 OBJ 重算网格，逐字节核对 `heart.json`，保留原文件 |
+| `bun run check` | 运行格式、静态分析、类型、网格及测试检查 |
+| `bun run build` | 生成 `dist/HeartScope-v0.3.html` |
+| `bun run ci` | 在本地依次完成全部检查和正式构建 |
+
+`index.html` 是模板。构建会将 Three.js、应用脚本、样式、网格和许可嵌入单个 HTML。分发时只需复制 `dist/` 下对应版本的 HTML。仅当网格源文件或处理算法发生变化时才需要执行 `bun run mesh`，并随代码提交更新后的 `heart.json`。
+
+### GitHub Actions
+
+[CI 工作流](.github/workflows/ci.yml) 在推送及拉取请求时运行，也支持手动触发。Ubuntu 运行器按锁文件安装依赖，依次执行质量检查、测试和构建。构建成功后，可从对应运行记录的 **Artifacts** 下载 `HeartScope-<提交 SHA>`，解压即可离线打开。产物保留 14 天。工作流只读取仓库内容，不部署网站。
+
+### 项目结构
+
+| 路径 | 职责 |
+| --- | --- |
+| `src/app.ts`、`src/layers.ts`、`src/icons.ts`、`src/dom.ts` | 播放、心率、图层、界面和键盘操作 |
+| `src/cycle.ts`、`src/rhythm.ts` | 心动周期、时钟变换、容积、形变与流量 |
+| `src/leads.ts`、`src/signal.ts` | 模拟电压、周期缓存和波形坐标 |
+| `src/comparison.ts`、`src/timeline.ts` | 双侧对照、分步回放、波形游标和测量 |
+| `src/anatomy.ts`、`src/view.ts`、`src/model.ts` | 三维渲染、旋转手势、标注联动及网格类型 |
+| `src/electric.ts`、`src/flow.ts` | 电传导网络、瓣叶、跨瓣流线和粒子 |
+| `index.html`、`src/styles/` | 页面模板、基础样式及对照布局 |
+| `scripts/page.ts`、`scripts/build.ts`、`scripts/dev.ts` | 共享打包逻辑、离线构建和开发预览 |
+| `scripts/prepare.ts`、`mesh/`、`heart.json` | 网格源文件、处理脚本及量化结果 |
+| `tests/` | Bun 自动化测试 |
 
 ## 模型边界
 
