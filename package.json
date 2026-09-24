@@ -3,12 +3,19 @@
   "version": "0.3.0",
   "private": true,
   "type": "module",
+  "packageManager": "bun@1.5.0",
   "scripts": {
-    "build": "node build.mjs",
-    "test": "node test.mjs && node test-rhythm.mjs && node test-leads.mjs && node test-ecg.mjs && node test-rbbb.mjs && node test-mechanics.mjs && node test-conduction.mjs && node test-comparison.mjs",
-    "mesh": "node prepare.mjs"
+    "build": "bun build.mjs",
+    "test": "bun test.mjs && bun test-rhythm.mjs && bun test-leads.mjs && bun test-ecg.mjs && bun test-rbbb.mjs && bun test-mechanics.mjs && bun test-conduction.mjs && bun test-comparison.mjs",
+    "mesh": "bun prepare.mjs",
+    "typecheck": "bun --bun tsc --noEmit"
   },
   "dependencies": {
     "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "@types/three": "0.187.0",
+    "typescript": "7.1.2"
   }
 }
