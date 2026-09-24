@@ -1,6 +1,7 @@
 // One steady sinus beat. The existing animation and synthesized ECG share a
 // 0..800 reference clock. External callers operate in milliseconds at this HR.
 import {beat} from './cycle.mjs'
+import {RBBB_END} from './leads.mjs'
 
 export function rhythm(bpm=75){
   if(!Number.isInteger(bpm)||bpm<60||bpm>100)
@@ -41,8 +42,10 @@ export function rhythm(bpm=75){
   }
   zone(95,0)
   zone(150,prShift,[[110,1],[135,1]])
-  zone(245,0)
-  zone(490,qtShift,[[285,1],[450,1]])
+  // Align both QRS onsets. Preserve the extra 55 ms of the RBBB example
+  // at every rate by starting QT adaptation after the longer QRS.
+  zone(RBBB_END,0)
+  zone(490,qtShift,[[340,1],[450,1]])
   zone(560,relaxationShift,[[510,1],[540,1]])
   // Most rate-related changes occur in diastole. Allocate extra time at
   // slower rates preferentially to diastasis, after rapid filling. The
