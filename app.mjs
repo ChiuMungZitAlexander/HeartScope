@@ -1,6 +1,6 @@
 import {anatomy} from '@heart/anatomy'
 import {withRightDelay} from '@heart/cycle'
-import {comparisonMoment,qrsTiming} from '@heart/comparison'
+import {comparisonMoment,qrsTiming,replayAt} from '@heart/comparison'
 import {rhythm} from '@heart/rhythm'
 import {wrap} from '@heart/signal'
 import {timeline} from '@heart/timeline'
@@ -89,8 +89,9 @@ $('full').onclick=async()=>{
 }
 document.onfullscreenchange=()=>document.fullscreenElement?setIcon($('full'),'collapse','退出全屏'):setIcon($('full'),'expand','全屏')
 let t=265,playing=false,speed=.1,then=null,request=0,clock=rhythm(75)
-let scene='compare'
+let scene='compare',tour=null
 function setBPM(value){
+  if(tour!==null)play(false)
   const bpm=Math.min(100,Math.max(60,Math.round(value)))
   const next=rhythm(bpm)
   const at=clock.toRef(wrap(t,clock.rr))
@@ -123,7 +124,16 @@ function invalidate(){
 }
 function frame(now){
   request=0
-  if(playing&&then!=null)t+=Math.max(0,now-then)*speed
+  if(playing&&then!=null){
+    const delta=Math.max(0,now-then)
+    if(tour===null)t+=delta*speed
+    else{
+      tour+=Math.min(delta,180)
+      const step=replayAt(tour,clock)
+      t=step.time
+      if(step.done)play(false)
+    }
+  }
   then=now
   const s=clock.state(wrap(t,clock.rr))
   const delayed=scene==='normal'?null:withRightDelay(s,clock)
@@ -139,7 +149,15 @@ function frame(now){
     updateValve('pulmonary',delayed.rv.sl)
     if(scene==='compare'){
       const [heading,detail]=comparisonMoment(s.t)
-      const {elapsed}=qrsTiming(clock,wrap(t,clock.rr))
+      const {elapsed,normal,blocked}=qrsTiming(clock,wrap(t,clock.rr))
+      setText('difference','相差 '+(blocked-normal)+' ms')
+      const bar=$('barCursor')
+      bar.hidden=elapsed<0||elapsed>blocked
+      if(!bar.hidden)bar.style.left=(100*elapsed/blocked)+'%'
+      for(const button of findings){
+        const selected=Math.abs(s.t-Number(button.dataset.ref))<.5
+        button.classList.toggle('selected',selected&&(!button.dataset.channel||$('lead').value===button.dataset.channel))
+      }
       setText('pointTitle',heading)
       setText('pointBody',detail)
       setText('sinceQRS',(elapsed>=0?'+':'−')+Math.abs(elapsed)+' ms')
@@ -149,6 +167,10 @@ function frame(now){
   if(playing)invalidate()
 }
 function play(p){
+  if(tour!==null){
+    tour=null
+    replayLabel(false)
+  }
   if(p)trace.closeMeasure()
   playing=p;then=null
   setIcon($('play'),p?'pause':'play',p?'暂停':'播放')
@@ -168,6 +190,7 @@ $('play').onclick=()=>play(!playing)
 $('prev').onclick=()=>step(-10);$('next').onclick=()=>step(10)
 const rates=[...document.querySelectorAll('#speeds button')]
 function setRate(b){
+  if(tour!==null)play(false)
   speed=parseFloat(b.textContent)
   rates.forEach(el=>el.setAttribute('aria-pressed',el===b))
   then=null
@@ -212,6 +235,7 @@ function resize(){
   invalidate()
 }
 function setScene(next){
+  if(tour!==null)play(false)
   scene=next
   $('app').dataset.scene=scene
   document.querySelectorAll('button[data-scene]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.scene===scene))
@@ -220,6 +244,33 @@ function setScene(next){
   trace.setScene(scene)
   drawer(false)
   resize()
+}
+const findings=Array.from(document.querySelectorAll('#lesson [data-ref]'))
+for(const button of findings)button.onclick=()=>{
+  if(button.dataset.channel){
+    trace.setLayout('key')
+    trace.choose(Number(button.dataset.channel))
+  }
+  jump(Number(button.dataset.ref))
+}
+function replayLabel(active){
+  $('replay').setAttribute('aria-pressed',active)
+  $('replay').querySelector('span').textContent=active?'停止回放':'分步回放'
+}
+$('replay').onclick=()=>{
+  if(tour!==null){play(false);return}
+  trace.setLayout('key')
+  trace.choose(6)
+  setRate(rates[0])
+  jump(160)
+  play(true)
+  tour=0
+  replayLabel(true)
+}
+for(const control of document.querySelectorAll('#ribbon button,#ribbon select')){
+  control.addEventListener(control.tagName==='SELECT'?'change':'click',()=>{
+    if(tour!==null)play(false)
+  },true)
 }
 const observer=new ResizeObserver(resize)
 for(const pane of panes){

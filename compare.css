@@ -29,7 +29,7 @@
 #app[data-scene=compare] #hint,#app[data-scene=compare] #miniPhase{display:none}
 #app[data-scene=compare] #view,#app[data-scene=compare] #labels,#app[data-scene=compare] .zoom{top:auto;bottom:10px;height:33px}
 #app[data-scene=compare] #view button{height:25px;font-size:12px}
-#app[data-scene=compare] #labels{right:183px;padding:6px 10px}
+#app[data-scene=compare] #labels{right:calc(var(--pad) + 172px);padding:6px 10px}
 #app[data-scene=compare] .zoom{right:var(--pad)}
 #app[data-scene=compare] #linked{display:flex;position:absolute;inset:auto auto 18px 50%;transform:translateX(-50%);align-items:center;gap:8px;font-size:12px;color:#9db6cf;pointer-events:none;white-space:nowrap}
 #linked svg{width:15px;height:15px}
@@ -39,7 +39,7 @@
 #app[data-scene=compare] #panelClose{display:inline-flex;float:right;margin:-4px -6px 0 5px}
 #app[data-scene=compare]:not(.focused):not([data-layout=list]) #lesson{
   display:block;grid-area:layers;min-height:0;overflow:auto;scrollbar-width:thin;
-  background:#0b1a2b;border-left:1px solid var(--line);padding:clamp(14px,2.25dvh,26px) clamp(16px,1.55vw,26px)
+  background:#0b1a2b;border-left:1px solid var(--line);padding:clamp(10px,calc(5dvh - 27px),26px) clamp(16px,1.55vw,26px)
 }
 .lessonTime{color:#a3bad1;font-size:13px}
 #sinceQRS{font-size:15px;color:var(--late);font-weight:600}
@@ -61,7 +61,6 @@
 @media(max-width:1240px){
  #layouts button{padding-inline:8px}
  #layouts button svg{display:none}
- #app[data-scene=compare] #labels{right:166px}
  #app[data-scene=compare] #hint,#app[data-scene=compare] #linked{display:none}
  #pointBody{font-size:13px}
  #app[data-scene=compare] #tip{display:none}
@@ -94,7 +93,6 @@
  #scenes button{height:25px;flex:1}
  .rhythm{display:none}
  #app[data-scene=compare] #voltage{display:none}
- #app[data-scene=compare] #labels{right:132px}
  #app[data-scene=compare] #hearts{bottom:43px}
  #app[data-scene=compare] #view,#app[data-scene=compare] .zoom,#app[data-scene=compare] #labels{height:30px;bottom:6px}
  #app[data-scene=compare] #view button{padding-inline:5px;font-size:11px}
@@ -107,7 +105,6 @@
 }
 .sideCaption{display:none;color:var(--late);font-size:12px;margin-bottom:6px}
 #app[data-scene=compare] .sideCaption{display:block}
-#app[data-scene=compare] #labels{right:calc(var(--pad) + 172px)}
 #app[data-scene=rbbb] #panel:not(.show) #layers{--row:clamp(25px,calc((100cqh - 260px) / 8),50px)}
 #app[data-scene=compare][data-layout=list] #hearts .pane{min-height:0}
 @media(max-height:890px) and (min-width:931px){
@@ -130,6 +127,12 @@
  #app[data-scene=compare] .zoom .ic{min-width:26px}
  #app[data-scene=compare] #hearts .caseTitle{height:49px;align-content:flex-start;flex-direction:column;align-items:flex-start;padding-left:12px}
  #app[data-scene=compare] #hearts .caseTitle>span{padding-left:12px}
+ #app[data-scene=compare]:not(.focused):not([data-layout=list]){min-height:840px;grid-template-rows:var(--bar) minmax(239px,1fr) auto min(34dvh,300px) var(--controls)}
+ #app[data-scene=compare]:not(.focused):not([data-layout=list]) #lesson{grid-template-columns:132px minmax(0,1fr);gap:2px 11px;padding:7px 11px}
+ .lessonTime,#sinceQRS{font-size:11px}
+ #pointBody{line-height:1.5}
+ #readout:has(#measurement:not([hidden])) .legend{display:none}
+ #measurement{font-size:11px}
 }
 @media(max-width:380px), (min-width:901px) and (max-width:1030px){
  #app[data-scene=compare][data-layout=list] .zoom #scale{min-width:0;display:none}
@@ -138,4 +141,56 @@
 @media(max-width:380px){
  #app[data-scene=compare] .zoom #scale{display:none}
  #app[data-scene=compare] #labels{right:calc(var(--pad) + 103px)}
+}
+
+/* One time scale, two intervals and a single cursor tied to QRS onset. */
+#lesson{--space:clamp(8px,calc(5dvh - 33px),22px);--barH:clamp(25px,3.1dvh,35px);--step:clamp(33px,4.65dvh,49px)}
+#lesson h3{font-size:14px;letter-spacing:.3px}
+.duration,.points{margin-top:var(--space);border-top:1px solid var(--line);padding-top:var(--space)}
+#difference{font-size:12px;font-weight:500;color:var(--late)}
+.bars{position:relative;margin-top:6px}
+.bars button{width:100%;display:grid;grid-template-columns:33px minmax(0,1fr) 53px;gap:9px;text-align:left;font-size:12px;height:var(--barH);color:var(--mint)}
+.bars button:nth-child(2){color:var(--amber)}
+.bars button span{color:#c2d6eb}
+.bars button b{font-weight:550;text-align:right;font-size:13px}
+.bars button i,.bars button u{background:#203448;display:block;height:7px;border-radius:3px}
+.bars button u{background:currentColor}
+.bars button:first-child u{width:60.7142857%}
+.bars button.selected,.findings button.selected{background:#1b2e3e}
+.marker{position:absolute;inset:3px 62px 3px 42px;pointer-events:none}
+#barCursor{position:absolute;height:100%;width:1.5px;background:#fff;box-shadow:0 0 5px #13354f}
+#barCursor:before{content:"";position:absolute;left:-2.5px;top:0;border:3px solid transparent;border-top-color:white}
+#replay{font-size:12px;color:var(--mint);padding:4px;gap:4px}
+#replay svg{width:15px;height:15px;fill:currentColor;stroke-width:1}
+#replay[aria-pressed=true] svg{display:none}
+#replay[aria-pressed=true]:before{content:"";width:9px;height:9px;background:currentColor}
+.findings{margin-top:6px;display:grid;gap:2px}
+.findings button{height:var(--step);font-size:13px;display:grid;grid-template-columns:36px 52px 1fr 8px;gap:8px;text-align:left;color:#d4e4f1;padding:0 12px 0 9px}
+.findings button span{font-weight:600}
+.findings button strong{font-weight:400}
+.findings button svg{width:30px;height:19px;color:var(--amber);stroke-linejoin:round;stroke-linecap:round;stroke-width:2}
+.findings button:after{content:"";height:5px;width:5px;border:solid #8ba7bf;border-width:1.3px 1.3px 0 0;transform:rotate(45deg)}
+.findings button.selected{color:#ffcc9f}
+.findings button:hover,.bars button:hover{background:#20374a}
+@media(max-height:835px){
+ #lesson{--space:8px;--barH:24px;--step:33px}
+ #pointBody{font-size:13px;line-height:1.6;min-height:4.8em}
+ #pointTitle{margin:5px 0}
+}
+@media(max-height:760px){
+ #lesson{--space:7px;--barH:22px;--step:30px}
+ #pointBody{font-size:12px;line-height:1.6}
+ .findings,.bars{margin-top:3px}
+}
+@media(max-width:930px),(max-height:660px){
+ #lesson .duration,.points h3{display:none}
+ #lesson .points{grid-column:1/-1;margin-top:5px;padding-top:5px;display:flex;align-items:center;gap:10px}
+ .findings{display:flex;flex:1;gap:6px;margin:0}
+ .findings button{display:flex;flex:1;justify-content:center;height:30px;font-size:12px;gap:6px}
+ .findings button:after{display:none}
+}
+@media(max-width:775px){
+ .findings button svg{display:none}
+ #lesson .points{gap:4px}
+ .findings button{font-size:11px;padding:0 4px;gap:3px}
 }

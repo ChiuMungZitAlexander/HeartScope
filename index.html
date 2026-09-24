@@ -401,6 +401,24 @@ select:focus-visible{outline:2px solid var(--mint)}
   <div class="row lessonTime"><span>距 QRS 起点</span><output id="sinceQRS"></output></div>
   <h2 id="pointTitle"></h2>
   <p id="pointBody"></p>
+  <div class="duration">
+   <div class="row"><h3>QRS 时限</h3><b id="difference">相差 55 ms</b></div>
+   <div class="bars">
+    <button data-ref="245" title="定位正常 QRS 终点"><span>正常</span><i><u></u></i><b>85 ms</b></button>
+    <button data-ref="300" title="定位阻滞 QRS 终点"><span>阻滞</span><i><u></u></i><b>140 ms</b></button>
+    <div class="marker"><i id="barCursor"></i></div>
+   </div>
+  </div>
+  <div class="points">
+   <div class="row"><h3>关键波形</h3>
+    <button id="replay" title="以 0.1 倍速播放，停留在关键时刻"><svg viewBox="0 0 24 24"><path d="M8 5v14l12-7z"/></svg><span>分步回放</span></button>
+   </div>
+   <div class="findings">
+    <button data-ref="265" data-channel="6"><svg viewBox="0 0 42 22"><path d="M1 13h6l3-4 4 11 7-18 5 11 5 2 6-2h4"/></svg><span>V1</span><strong>末段 R′ 波</strong></button>
+    <button data-ref="254" data-channel="0"><svg viewBox="0 0 42 22"><path d="M1 12h5l4-10 4 13q1 4 7 4t10-7h10"/></svg><span>I、V6</span><strong>宽 S 波</strong></button>
+    <button data-ref="412" data-channel="6"><svg viewBox="0 0 42 22"><path d="M1 9h6q5 0 9 6t10 0 9-6h6"/></svg><span>V1</span><strong>T 波倒置</strong></button>
+   </div>
+  </div>
 </section>
 <div id="shade" hidden></div>
 <aside id="panel" aria-label="心动时相与图层">
