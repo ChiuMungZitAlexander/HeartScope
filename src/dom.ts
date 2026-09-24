@@ -1,0 +1,38 @@
+/** IDs that need a more specific interface than HTMLElement. */
+interface Controls {
+  heart: HTMLCanvasElement
+  heartB: HTMLCanvasElement
+  tags: HTMLCanvasElement
+  tagsB: HTMLCanvasElement
+  plot: HTMLCanvasElement
+  opacity: HTMLInputElement
+  bpm: HTMLInputElement
+  lead: HTMLSelectElement
+  windowSize: HTMLSelectElement
+  mode: HTMLSelectElement
+  guide: HTMLDialogElement
+  faster: HTMLButtonElement
+  slower: HTMLButtonElement
+  plus: HTMLButtonElement
+  minus: HTMLButtonElement
+  home: HTMLButtonElement
+}
+
+export function $<K extends keyof Controls>(id: K): Controls[K]
+export function $(id: string): HTMLElement
+export function $(id: string): HTMLElement {
+  const element = document.getElementById(id)
+  if (!element) throw new Error(`Missing element #${id}`)
+  return element
+}
+
+export function setText(id: string, value: string) {
+  const element = $(id)
+  if (element.textContent !== value) element.textContent = value
+}
+
+export function context2d(canvas: HTMLCanvasElement) {
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('2D canvas is unavailable')
+  return ctx
+}

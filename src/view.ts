@@ -1,0 +1,377 @@
+import * as T from 'three'
+import { BLOCK_SITE } from './electric.ts'
+import { $, context2d } from './dom.ts'
+import type { Coordinates, LayerOptions, Project } from './anatomy.ts'
+
+export interface ViewState {
+  q: T.Quaternion
+  zoom: number
+  dx: number
+  dy: number
+}
+
+interface Pointer {
+  x: number
+  y: number
+  pan: boolean
+  moved: boolean
+}
+
+const bound = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x))
+function axis(x: number, y: number, z: number, r: number) {
+  return new T.Quaternion().setFromAxisAngle(new T.Vector3(x, y, z), r)
+}
+// Convert the oblique atlas frame to a conventional anterior or posterior view.
+function anatomical(reverse: boolean) {
+  const { sin, cos, PI } = Math,
+    a = PI / 5,
+    b = (47 * PI) / 180,
+    c = (2 * PI) / 180
+  const right = new T.Vector3(cos(a), sin(a), 0)
+  const up = new T.Vector3(-sin(a) * sin(b), cos(a) * sin(b), cos(b))
+  const front = right.clone().cross(up)
+  const R = right.clone().multiplyScalar(cos(c)).addScaledVector(up, sin(c))
+  const U = up.clone().multiplyScalar(cos(c)).addScaledVector(right, -sin(c))
+  const matrix = new T.Matrix4().makeBasis(R, U, front)
+  return new T.Quaternion().setFromRotationMatrix(
+    new T.Matrix4()
+      .makeRotationZ(reverse ? Math.PI : 0)
+      .premultiply(new T.Matrix4().makeRotationX(-Math.PI / 2))
+      .multiply(matrix),
+  )
+}
+export function navigation(
+  primary: HTMLCanvasElement,
+  change: () => void,
+  peer?: HTMLCanvasElement,
+): ViewState {
+  const visibleCanvas = () => (primary.clientWidth ? primary : (peer ?? primary))
+  const view: ViewState = { q: new T.Quaternion(), zoom: 1, dx: 0, dy: 0 }
+  const targets = [view.q.clone(), anatomical(false), anatomical(true)]
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-view]'))
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let transition = 0
+  const select = (i: number) =>
+    buttons.forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)))
+  function refresh() {
+    const canvas = visibleCanvas()
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight
+    view.dx = bound(view.dx, -w * 0.47, w * 0.47)
+    view.dy = bound(view.dy, -h * 0.47, h * 0.47)
+    $('scale').textContent = Math.round(view.zoom * 100) + '%'
+    change()
+  }
+  function reset(i: number) {
+    const serial = ++transition,
+      a = view.q.clone(),
+      { dx, dy, zoom } = view,
+      t0 = performance.now()
+    select(i)
+    function tick(now: number) {
+      if (serial !== transition) return
+      const x = reduced.matches ? 1 : bound((now - t0) / 360, 0, 1),
+        t = x * x * (3 - 2 * x)
+      view.q.slerpQuaternions(a, targets[i], t)
+      view.zoom = zoom + (1 - zoom) * t
+      view.dx = dx * (1 - t)
+      view.dy = dy * (1 - t)
+      refresh()
+      if (x < 1) requestAnimationFrame(tick)
+    }
+    tick(t0)
+  }
+  function zoom(f: number, x = 0, y = 0) {
+    ++transition
+    const z = bound(view.zoom * f, 0.52, 4)
+    view.dx = x + ((view.dx - x) * z) / view.zoom
+    view.dy = y + ((view.dy - y) * z) / view.zoom
+    view.zoom = z
+    refresh()
+  }
+  function rotate(x: number, y: number) {
+    ++transition
+    select(-1)
+    const canvas = visibleCanvas()
+    const scale = 3.4 / Math.min(canvas.clientWidth, canvas.clientHeight)
+    view.q
+      .premultiply(axis(1, 0, 0, y * scale))
+      .premultiply(axis(0, 1, 0, x * scale))
+      .normalize()
+    refresh()
+  }
+  // One shared camera, with pointer capture and pinch state per viewport.
+  function bind(canvas: HTMLCanvasElement) {
+    const pointers = new Map<number, Pointer>()
+    const pair = (): [number, number, number] => {
+      const [a, b] = [...pointers.values()]
+      return [(a.x + b.x) * 0.5, (a.y + b.y) * 0.5, Math.max(2, Math.hypot(b.x - a.x, b.y - a.y))]
+    }
+    let tap: { t: number; x: number; y: number } | null = null
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button > 2) return
+      ++transition
+      canvas.setPointerCapture(e.pointerId)
+      pointers.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+        pan: e.button !== 0 || e.shiftKey,
+        moved: false,
+      })
+      if (pointers.size > 1) {
+        tap = null
+        for (const p of pointers.values()) p.moved = true
+      }
+    })
+    canvas.addEventListener('pointermove', (e) => {
+      const p = pointers.get(e.pointerId)
+      if (!p) return
+      const dx = e.clientX - p.x,
+        dy = e.clientY - p.y
+      const prev = pointers.size === 2 ? pair() : null
+      if (dx || dy) p.moved = true
+      p.x = e.clientX
+      p.y = e.clientY
+      if (prev) {
+        const [x, y, dist] = pair(),
+          r = canvas.getBoundingClientRect()
+        view.dx += x - prev[0]
+        view.dy += y - prev[1]
+        zoom(dist / prev[2], x - r.left - r.width * 0.5, y - r.top - r.height * 0.5)
+      } else if (pointers.size === 1) {
+        if (p.pan || e.shiftKey) {
+          view.dx += dx
+          view.dy += dy
+          refresh()
+        } else rotate(dx, dy)
+      }
+    })
+    function release(e: PointerEvent) {
+      const p = pointers.get(e.pointerId)
+      if (e.type === 'pointerup' && p && !p.moved && e.pointerType === 'touch') {
+        if (tap && performance.now() - tap.t < 340 && Math.hypot(tap.x - p.x, tap.y - p.y) < 36) {
+          reset(0)
+          tap = null
+        } else tap = { t: performance.now(), x: p.x, y: p.y }
+      }
+      pointers.delete(e.pointerId)
+    }
+    for (const evt of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
+      canvas.addEventListener(evt, release)
+    canvas.addEventListener('dblclick', () => reset(0))
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault())
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault()
+        const r = canvas.getBoundingClientRect(),
+          dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? r.height : 1)
+        zoom(
+          Math.exp(-bound(dy, -170, 170) * (e.ctrlKey ? 0.009 : 0.00155)),
+          e.clientX - r.left - r.width * 0.5,
+          e.clientY - r.top - r.height * 0.5,
+        )
+      },
+      { passive: false },
+    )
+    canvas.addEventListener('keydown', (e) => {
+      const p = { ArrowLeft: [-30, 0], ArrowRight: [30, 0], ArrowUp: [0, -30], ArrowDown: [0, 30] }[
+        e.key
+      ]
+      if (p) {
+        rotate(p[0], p[1])
+        e.preventDefault()
+        e.stopPropagation()
+      }
+    })
+  }
+  bind(primary)
+  if (peer) bind(peer)
+  $('home').onclick = () => reset(0)
+  $('plus').onclick = () => zoom(1.2)
+  $('minus').onclick = () => zoom(1 / 1.2)
+  buttons.forEach((b, i) => (b.onclick = () => reset(i)))
+  if (matchMedia('(pointer: coarse)').matches)
+    $('gestures').textContent = '轻点标注定位　拖动旋转　双指缩放'
+  return view
+}
+
+type Annotation = [
+  name: string,
+  abbr: string,
+  coords: Coordinates,
+  color: 0 | 1 | 2 | 3,
+  ref: number,
+]
+interface HitBox {
+  name: string
+  abbr: string
+  x: number
+  y: number
+  w: number
+  h: number
+  ref: number
+}
+
+// Each label carries its own jump time. The AV node and aortic valve
+// share an abbreviation but point to different phases.
+export function annotate(
+  canvas: HTMLCanvasElement,
+  jump: (ref: number) => void,
+  heart = $('heart'),
+  blocked = false,
+) {
+  const chambers: Annotation[] = [
+    ['右心房', 'RA', [475, 405, 18], 0, 40],
+    ['左心房', 'LA', [875, 431, -45], 1, 78],
+    ['右心室', 'RV', [527, 699, 84, 1], 0, blocked ? 265 : 214],
+    ['左心室', 'LV', [831, 707, 48, 2], 1, 214],
+  ]
+  const valves: Annotation[] = [
+    ['三尖瓣', 'TV', [518, 540, -56, 1], 0, 622],
+    ['二尖瓣', 'MV', [815, 516, -86, 2], 1, 622],
+    ['肺动脉瓣', 'PV', [648, 552, 244, 3], 0, 324],
+    ['主动脉瓣', 'AV', [688, 506, 78, 3], 1, 324],
+  ]
+  const nodes: Annotation[] = [
+    ['窦房结', 'SA', [474, 289, 128], 2, 4],
+    ['房室结', 'AV', [609, 516, -57], 2, 116],
+  ]
+  const branches: Annotation[] = [
+    blocked ? ['阻滞点', 'RBB', BLOCK_SITE, 3, 265] : ['右束支', 'RBB', BLOCK_SITE, 2, 181],
+    ['左束支', 'LBB', [718, 803, 21], 2, 193],
+  ]
+  const clicks: HitBox[] = []
+  function hit(e: PointerEvent) {
+    const r = heart.getBoundingClientRect()
+    const x = e.clientX - r.left,
+      y = e.clientY - r.top
+    return clicks.find((c) => Math.abs(c.x - x) < c.w && Math.abs(c.y - y) < c.h)
+  }
+  let down: (HitBox & { originX: number; originY: number }) | null = null
+  heart.addEventListener('pointermove', (e) => {
+    if (e.buttons) {
+      if (down && Math.hypot(e.clientX - down.originX, e.clientY - down.originY) > 6) down = null
+      return
+    }
+    const part = hit(e)
+    heart.style.cursor = part ? 'pointer' : ''
+    heart.title = part ? '点击' + part.name + '标注定位心动时相' : ''
+  })
+  heart.addEventListener('pointerdown', (e) => {
+    const part = hit(e)
+    down =
+      e.isPrimary && e.button === 0 && part
+        ? { ...part, originX: e.clientX, originY: e.clientY }
+        : null
+  })
+  heart.addEventListener('pointerup', (e) => {
+    if (down && down.abbr === hit(e)?.abbr) jump(down.ref)
+    down = null
+  })
+  heart.addEventListener('pointercancel', () => (down = null))
+  const g = context2d(canvas)
+  return function draw(project: Project, opts: LayerOptions, view: ViewState, paired = false) {
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight,
+      dpr = Math.min(2, window.devicePixelRatio || 1)
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr)
+      canvas.height = Math.round(h * dpr)
+      g.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
+    clicks.length = 0
+    g.clearRect(0, 0, w, h)
+    if (!opts.labels || (paired && w < 290)) return
+    const labels =
+      paired && opts.electric
+        ? branches
+        : opts.wall || opts.cavity
+          ? chambers
+          : opts.valves
+            ? valves
+            : opts.electric
+              ? nodes
+              : []
+    const cx = w / 2 + view.dx
+    const width = bound(Math.min(w / 1140, h / 1078) * 535 * view.zoom, w * 0.21, w * 0.39)
+    const size = paired ? (w < 435 ? 11 : 13) : w < 590 ? 12 : w < 850 ? 14 : 16
+    const font = '"Avenir Next","PingFang SC","Microsoft YaHei",sans-serif'
+    const items = labels
+      .map(([name, abbr, p, i, ref]) => ({
+        name,
+        abbr,
+        ref,
+        pos: project(p),
+        color: ['#79d9ff', '#ffacb8', '#ffd170', '#ff958d'][i],
+      }))
+      .filter(({ pos: [x, y] }) => x > 4 && x < w - 4 && y > 14 && y < h - 14)
+    items.sort((a, b) => a.pos[0] - b.pos[0])
+    for (const dir of [-1, 1]) {
+      const list = items
+        .filter((p, i) =>
+          items.length === 1
+            ? (p.pos[0] < w / 2 ? -1 : 1) === dir
+            : (i < items.length / 2 ? -1 : 1) === dir,
+        )
+        .sort((a, b) => a.pos[1] - b.pos[1])
+      let prev = 18
+      for (let idx = 0; idx < list.length; idx++) {
+        const {
+          name,
+          abbr,
+          ref,
+          pos: [x, y],
+          color,
+        } = list[idx]
+        const tx = bound(cx + width * dir, size * name.length + 14, w - size * name.length - 14)
+        const top = paired ? 24 : 82,
+          bottom = paired ? 35 : 93
+        let ty = bound(y, Math.max(top, prev + 54), h - bottom - (list.length - idx - 1) * 54)
+        if (list.length === 2 && list[1].pos[1] - list[0].pos[1] < 60 && idx === 0)
+          ty = Math.max(82, ty - 30)
+        prev = ty
+        const gap = (tx - x) * dir
+        if (gap < 8) continue
+        clicks.push({
+          name,
+          abbr,
+          x: tx + dir * size * name.length * 0.5,
+          y: ty + 5,
+          w: size * name.length * 0.5 + 9,
+          h: 21,
+          ref,
+        })
+        g.save()
+        g.shadowColor = '#041322'
+        g.shadowBlur = 4
+        g.lineWidth = 1
+        g.strokeStyle = '#c1daedac'
+        g.beginPath()
+        g.moveTo(tx - dir * 9, ty)
+        const marker = blocked && abbr === 'RBB'
+        const inset = marker ? Math.min(gap - 2, Math.max(7, h * view.zoom * 0.023)) : 0
+        g.lineTo(x + (tx - x) * 0.46, ty)
+        g.lineTo(x + dir * inset, y)
+        g.stroke()
+        if (!marker) {
+          g.beginPath()
+          g.arc(x, y, 3.25, 0, Math.PI * 2)
+          g.fillStyle = '#e3f4ff'
+          g.fill()
+          g.lineWidth = 1.5
+          g.strokeStyle = '#091a2c'
+          g.stroke()
+        }
+        g.textAlign = dir < 0 ? 'right' : 'left'
+        g.fillStyle = '#ecf6ff'
+        g.font = '550 ' + size + 'px ' + font
+        g.fillText(name, tx, ty + 4)
+        g.font = '600 ' + (size - 3) + 'px ' + font
+        g.fillStyle = color
+        g.fillText(abbr, tx, ty + size + 7)
+        g.restore()
+      }
+    }
+  }
+}

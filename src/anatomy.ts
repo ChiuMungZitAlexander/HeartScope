@@ -1,0 +1,327 @@
+import * as T from 'three'
+import { makeFlow } from './flow.ts'
+import { makeElectric } from './electric.ts'
+import { deform, type BeatState, type MotionState } from './cycle.ts'
+import type { HeartModel, PackedMesh } from './model.ts'
+import type { ViewState } from './view.ts'
+
+const surfaces = ['wall', 'cavity', 'vessels', 'coronary'] as const
+type Surface = (typeof surfaces)[number]
+export type LayerKey = Surface | 'electric' | 'blood' | 'motion' | 'valves'
+export interface LayerOptions extends Record<LayerKey, boolean> {
+  labels: boolean
+  opacity: number
+}
+
+export type Coordinates = readonly [x: number, y: number, z: number, field?: number]
+export type Point = (x: number, y: number, z: number, field?: number) => T.Vector3
+export type Project = (coords: Coordinates) => [x: number, y: number, depth: number]
+
+// Pass only the constructors and constants used by the two overlay layers
+// so the browser bundle can drop unused Three.js exports.
+const drawing = {
+  BufferAttribute: T.BufferAttribute,
+  BufferGeometry: T.BufferGeometry,
+  CatmullRomCurve3: T.CatmullRomCurve3,
+  DoubleSide: T.DoubleSide,
+  DynamicDrawUsage: T.DynamicDrawUsage,
+  Float32BufferAttribute: T.Float32BufferAttribute,
+  Group: T.Group,
+  Matrix4: T.Matrix4,
+  Mesh: T.Mesh,
+  PlaneGeometry: T.PlaneGeometry,
+  ShaderMaterial: T.ShaderMaterial,
+  Vector3: T.Vector3,
+} as const
+export type Drawing = typeof drawing
+
+const vertexShader = `
+attribute float part,band;
+uniform float k, A, ten, early;
+uniform vec3 rvKTE;
+varying vec3 norm, origin;
+varying float trim;
+varying float kind, depth;
+vec3 motion(vec3 p){
+  float x=p.x, y=p.y, z=p.z;
+  bool inner=(part==3.||part==4.);
+  float v=smoothstep(426.,585.,y), h=clamp((y-535.)/462.,0.,1.);
+  float axis=663.+88.*h;
+  // Same oblique transition as cycle.deform. Each cavity moves as one unit.
+  float rightMix=inner?(part==4.?1.:0.):1.-smoothstep(axis-52.,axis+52.,x);
+  float vk=mix(k,rvKTE.x,rightMix), vt=mix(ten,rvKTE.y,rightMix), ve=mix(early,rvKTE.z,rightMix);
+  float twist=(vk*.065+(inner?0.:vt*.021))*(h*1.7-.67)*v;
+  float r=1.-(.135*vk+(inner?0.:.011*vt))*v;
+  float c=cos(twist),d=sin(twist);
+  float X=axis+r*((x-axis)*c+(z-40.)*d);
+  float Z=40.+r*((z-40.)*c-(x-axis)*d);
+  float Y=y+smoothstep(276.,453.,y)*vk*(49.-60.*h)+(inner?1.:smoothstep(276.,453.,y))*ve*4.;
+  if(inner){
+    float ctr=part==4.?545.+109.*h:810.-18.*h;
+    X-=vk*v*(x-ctr)*(part==4.?.176:.205);
+    Z-=vk*v*(z-42.)*.172;
+    Y-=vk*v*h*16.;
+  }else{
+    float base=515.+300.*smoothstep(615.,718.,x);
+    float a=(1.-smoothstep(467.,544.,y))*smoothstep(179.,370.,y)*A;
+    X-=(x-base)*a*.138;Y-=(y-518.)*a*.135;Z-=(z+3.)*a*.155;
+  }
+  if(part==7.||part==8.){
+    float w=smoothstep(379.,550.,y);
+    float m=vt*(.97-.81*smoothstep(273.,499.,y))*(1.-smoothstep(270.,380.,y));
+    X=x+(X-x)*w+(x-701.)*.009*m;
+    Y=y+(Y-y)*w+2.*m;
+    Z=z+(Z-z)*w;
+  }
+  return vec3(X-700.,550.-Y,Z);
+}
+void main(){
+  trim=band;
+  kind=part;
+  origin=vec3(position.x+700.,550.-position.y,position.z);
+  vec3 p=motion(origin);
+  vec3 n=normal;
+  // Differentiate the deforming surface along an orthogonal tangent pair.
+  vec3 u=normalize(cross(n,abs(n.y)<.92?vec3(0.,1.,0.):vec3(1.,0.,0.)));
+  vec3 v=cross(n,u);
+  vec3 signY=vec3(1.,-1.,1.);
+  vec3 N=cross(motion(origin+signY*u)-p,motion(origin+signY*v)-p);
+  norm=normalMatrix*(length(N)>.001?normalize(N):n);
+  vec4 mv=modelViewMatrix*vec4(p,1.);
+  depth=mv.z+2200.;
+  gl_Position=projectionMatrix*mv;
+}`
+const fragmentShader = `
+uniform float ms, excitement, ten, A, blocked;
+varying vec3 norm,origin;
+varying float trim;
+varying float kind,depth;
+float sat(float x){return clamp(x,0.,1.);}
+float wave(float age,float width){float x=age/width;return exp(-x*x);}
+void main(){
+  vec3 n=normalize(norm);
+  if(!gl_FrontFacing)n=-n;
+  float rim=pow(1.-sat(n.z),2.4);
+  float key=sat((dot(n,vec3(-.48,.66,.58))+.32)/1.32);
+  float glow=pow(sat(dot(n,vec3(.86,.47,.2))),3.);
+  float spec=pow(sat(dot(n,normalize(vec3(-.34,.4,.84)))),22.);
+  float side=pow(sat(dot(n,normalize(vec3(.55,.12,.83)))),14.);
+  vec3 cold=vec3(.58,.79,1.);
+  vec3 warm=vec3(1.,.87,.81);
+  vec3 c;
+  if(kind<2.5){
+    c=vec3(.759,.353,.44)*(.5+.54*key)+cold*(.69*rim+.42*glow+.13*side)+warm*.17*spec;
+    c+=vec3(.065,.029,.022)*(kind<.5?ten:max(0.,A));
+  }else if(kind<6.5){
+    bool right=kind>3.5&&kind<5.5;
+    vec3 base=right?vec3(.024,.19,.31):vec3(.37,.072,.15);
+    vec3 light=right?vec3(.15,.67,.88):vec3(1.,.4,.49);
+    c=base*(.64+.46*key)+light*(.17*key+.29*rim+.26*glow+.10*side+.115*spec)+cold*(.135*rim);
+  }else if(kind<8.5){
+    bool right=kind<7.5;
+    vec3 base=right?vec3(.22,.53,.74):vec3(.73,.27,.39);
+    c=base*(.405+.455*key)+cold*(.64*rim+.34*glow+.065*side)+warm*.25*spec;
+    if(!gl_FrontFacing)c=c*.38+vec3(.018,.035,.061);
+    c+=vec3(.33,.41,.46)*smoothstep(.876,.99,trim);
+  }else{
+    c=vec3(.98,.22,.19)*(.54+.47*key)+vec3(1.,.72,.59)*(.33*spec+.095*glow+.07*rim);
+    if(kind>9.5)c*=.83;
+  }
+  if(kind<6.5&&excitement>.5){
+    bool atr=(kind>.5&&kind<2.5)||kind>4.5;
+    float y=clamp((origin.y-580.)/300.,0.,1.);
+    float sep=1.-smoothstep(36.,120.,abs(origin.x-(650.+38.*y)));
+    float ventricularLag=min(245.,mix(245.-35.*y,174.+32.*y,sep)+.025*abs(origin.z));
+    // In the oblique atlas frame the RV lies at lower x. The slow front
+    // travels from the septum out to the free wall, across and behind the apex.
+    float right=kind>3.5?1.:(kind>2.5?0.:1.-smoothstep(641.+66.*y,709.+66.*y,origin.x));
+    float late=atr?0.:blocked*right;
+    float transit=clamp((688.+32.*y-origin.x)/282.,0.,1.);
+    float arrival=min(300.,215.+83.*transit+.028*abs(origin.z));
+    ventricularLag=mix(ventricularLag,arrival,late);
+    float lag=atr?min(102.,distance(origin,vec3(474.,289.,128.))*.183)
+                 :ventricularLag;
+    float activeWave=wave(ms-lag,atr?18.:14.)*smoothstep(-5.,2.,ms-lag);
+    float recover=atr?0.:wave(ms-381.-(origin.y-555.)*.145-20.*late,31.);
+    float f=kind<2.5?1.:.46;
+    c=mix(c,vec3(1.,.75,.27),mix(.65,.95,late)*f*activeWave);
+    c=mix(c,vec3(.77,.66,1.),.36*recover*f);
+  }
+  gl_FragColor=vec4(c,clamp(.5+depth/1600.,.015,.99));
+}`
+
+// Each texture contains the nearest surface, with view-space depth in alpha.
+// This keeps the far side of a cavity from painting through the near side when rotating.
+const compositeShader = `
+varying vec2 tc;
+uniform sampler2D wall,cavity,vessels,coronary;
+uniform vec4 onLayer;
+uniform float opacity;
+void main(){
+  vec4 w=texture2D(wall,tc)*onLayer.x;
+  vec4 h=texture2D(cavity,tc)*onLayer.y;
+  vec4 v=texture2D(vessels,tc)*onLayer.z;
+  vec4 a=texture2D(coronary,tc)*onLayer.w;
+  if(max(max(w.a,v.a),max(h.a,a.a))<.001)discard;
+  vec3 c=vec3(.051,.122,.19);
+  float hasWall=step(.001,w.a);
+  if(v.a>0.)c=v.rgb;
+  if(w.a>0.)c=mix(c,w.rgb,smoothstep(0.,.5,opacity)*.87+.13*opacity);
+  if(h.a>0.){
+    float thick=clamp((w.a-h.a)*12.,0.,1.);
+    float glint=smoothstep(.44,.91,w.g);
+    float amount=hasWall*clamp((.19+.27*thick+.55*glint)*opacity*1.35+.81*smoothstep(.64,1.,opacity),0.,1.);
+    c=mix(h.rgb,w.rgb,amount);
+  }
+  if(v.a>0.){
+    float ahead=smoothstep(-.038,.025,v.a-max(w.a,h.a));
+    float taper=step(.01,max(w.a,h.a));
+    c=mix(c,v.rgb,mix(.04,.46+.26*smoothstep(.46,.91,v.g),ahead)*taper+(1.-taper));
+  }
+  if(a.a>0.){
+    float cover=max(w.a,max(h.a,v.a));
+    float visibility=smoothstep(-.055,.002,a.a-cover);
+    c=mix(c,a.rgb,mix(.035,.87,visibility));
+  }
+  gl_FragColor=vec4(c,1.);
+}`
+const point: Point = (x, y, z) => new T.Vector3(x - 700, 550 - y, z)
+function from64<A extends Int16Array | Uint16Array | Uint8Array>(
+  Type: new (buffer: ArrayBuffer) => A,
+  data: string,
+): A {
+  const raw = atob(data),
+    bytes = new Uint8Array(raw.length)
+  for (let j = 0; j < bytes.length; j++) bytes[j] = raw.charCodeAt(j)
+  return new Type(bytes.buffer)
+}
+function geometry(entry: PackedMesh) {
+  const pos = from64(Int16Array, entry.pos),
+    arr = new Float32Array(pos.length)
+  for (let j = 0; j < pos.length; j += 3)
+    point(pos[j] / 24, pos[j + 1] / 24, pos[j + 2] / 24).toArray(arr, j)
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.BufferAttribute(arr, 3))
+  geo.setAttribute('part', new T.BufferAttribute(from64(Uint8Array, entry.k), 1))
+  geo.setAttribute('band', new T.BufferAttribute(from64(Uint8Array, entry.rims), 1, true))
+  geo.setIndex(new T.BufferAttribute(from64(Uint16Array, entry.idx), 1))
+  geo.computeVertexNormals()
+  return geo
+}
+export function anatomy(canvas: HTMLCanvasElement, data: HeartModel, blocked = false) {
+  const renderer = new T.WebGLRenderer({
+    canvas,
+    alpha: true,
+    antialias: true,
+    powerPreference: 'high-performance',
+  })
+  renderer.autoClear = false
+  renderer.setClearColor(0, 0)
+  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 10, 4800)
+  camera.position.z = 2200
+  camera.updateMatrixWorld()
+  const rig = new T.Group(),
+    overlay = new T.Scene()
+  overlay.add(rig)
+  const electric = makeElectric(drawing, rig, point, blocked),
+    flow = makeFlow(drawing, rig, point)
+  const u = {
+    blocked: { value: Number(blocked) },
+    rvKTE: { value: new T.Vector3() },
+    ms: { value: 0 },
+    A: { value: 0 },
+    k: { value: 0 },
+    ten: { value: 0 },
+    early: { value: 0 },
+    excitement: { value: 1 },
+  }
+  const mat = new T.ShaderMaterial({
+    vertexShader,
+    fragmentShader,
+    uniforms: u,
+    side: T.DoubleSide,
+  })
+  const cu = { onLayer: { value: new T.Vector4() }, opacity: { value: 0.56 } }
+  const textures: Partial<Record<Surface, T.IUniform<T.Texture>>> = {}
+  const layers = surfaces.map((name, i) => {
+    const rt = new T.WebGLRenderTarget(1, 1, { generateMipmaps: false })
+    const mesh = new T.Mesh(geometry(data[name]), mat)
+    mesh.frustumCulled = false
+    const scene = new T.Scene()
+    scene.add(mesh)
+    textures[name] = { value: rt.texture }
+    return { name, i, scene, rt, mesh }
+  })
+  const flat = new T.Scene()
+  const quad = new T.Mesh(
+    new T.PlaneGeometry(2, 2),
+    new T.ShaderMaterial({
+      vertexShader: 'varying vec2 tc;void main(){tc=uv;gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader: compositeShader,
+      uniforms: { ...cu, ...textures },
+      depthTest: false,
+      depthWrite: false,
+    }),
+  )
+  quad.frustumCulled = false
+  flat.add(quad)
+  let width: number, height: number, unit: number
+  const rest: MotionState = { k: 0, ten: 0, early: 0, A: 0 }
+  function resize(w: number, h: number) {
+    width = Math.max(w, 1)
+    height = Math.max(h, 1)
+    unit = Math.min(width / 1140, height / 1078)
+    const dpr = Math.min(Math.max(1.75, devicePixelRatio), 2, Math.sqrt(2950000 / (width * height)))
+    renderer.setPixelRatio(dpr)
+    renderer.setSize(width, height, false)
+    for (const layer of layers) layer.rt.setSize(canvas.width, canvas.height)
+    camera.left = -width / unit / 2
+    camera.right = -camera.left
+    camera.top = height / unit / 2
+    camera.bottom = -camera.top
+  }
+  function draw(state: BeatState, opts: LayerOptions, view: ViewState): Project {
+    const shape = opts.motion ? state : rest
+    const move: Point = (x, y, z, type = 0) => point(...deform(x, y, z, type, shape))
+    for (const k of ['k', 'A', 'ten', 'early'] as const) u[k].value = shape[k]
+    const right = shape.rv ?? shape
+    u.rvKTE.value.set(right.k, right.ten, right.early)
+    u.ms.value = state.t
+    u.excitement.value = Number(opts.electric)
+    cu.opacity.value = opts.opacity
+    camera.zoom = view.zoom
+    camera.updateProjectionMatrix()
+    rig.position.set(view.dx / unit / view.zoom, -view.dy / unit / view.zoom, 0)
+    rig.quaternion.copy(view.q)
+    for (const l of layers) {
+      cu.onLayer.value.setComponent(l.i, Number(opts[l.name]))
+      if (!opts[l.name]) continue
+      l.mesh.quaternion.copy(rig.quaternion)
+      l.mesh.position.copy(rig.position)
+      renderer.setRenderTarget(l.rt)
+      renderer.clear()
+      renderer.render(l.scene, camera)
+    }
+    renderer.setRenderTarget(null)
+    renderer.clear()
+    renderer.render(flat, camera)
+    flow.valves.visible = opts.valves
+    flow.blood.visible = opts.blood
+    electric.electric.visible = opts.electric
+    if (opts.blood || opts.valves) {
+      const fixed = opts.motion
+        ? state
+        : { ...state, k: 0, rv: state.rv ? { ...state.rv, k: 0 } : undefined }
+      flow.update(fixed, move)
+    }
+    if (opts.electric) electric.update(state, move)
+    renderer.render(overlay, camera)
+    return (coords) => {
+      const p = move(...coords)
+        .applyMatrix4(rig.matrixWorld)
+        .project(camera)
+      return [((p.x + 1) * width) / 2, ((1 - p.y) * height) / 2, p.z]
+    }
+  }
+  return { draw, resize }
+}
