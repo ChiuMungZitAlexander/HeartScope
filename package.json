@@ -13,7 +13,9 @@
     "test": "bun test",
     "format": "bun fmt src scripts tests index.html package.json tsconfig*.json",
     "format:check": "bun fmt --check src scripts tests index.html package.json tsconfig*.json",
-    "lint": "bun lint --no-script --max-warnings=0 src tests scripts"
+    "lint": "bun --bun oxlint --deny typescript/no-explicit-any --max-warnings=0 src tests scripts",
+    "check": "bun run format:check && bun run lint && bun run typecheck && bun run mesh:check && bun test",
+    "ci": "bun run check && bun run build"
   },
   "dependencies": {
     "three": "0.187.0"
@@ -21,6 +23,7 @@
   "devDependencies": {
     "@types/bun": "1.5.0",
     "@types/three": "0.187.0",
+    "oxlint": "1.98.0",
     "typescript": "7.1.2"
   }
 }

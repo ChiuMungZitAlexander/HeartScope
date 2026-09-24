@@ -63,7 +63,7 @@ export function timeline(api: TimelineControls) {
     bg = context2d(base)
   const layoutButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-layout]'))
   const waveButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-wave]'))
-  const stops = phases.map(([_, title, , ref]) => {
+  const stops = phases.map(([, title, , ref]) => {
     const b = document.createElement('button')
     b.textContent = title
     b.onclick = () => jump(ref)
@@ -240,13 +240,13 @@ export function timeline(api: TimelineControls) {
     }
     const stop = scene === 'normal' ? NORMAL_END : RBBB_END
     const startT = scene === 'normal' ? 272 : 339
+    const waves: Record<string, boolean> = {
+      '49': s.t < 104,
+      '193': s.t >= QRS_START && s.t < stop,
+      '265': s.t >= NORMAL_END && s.t < RBBB_END,
+      '412': s.t >= startT && s.t < 512,
+    }
     for (const b of waveButtons) {
-      const waves: Record<string, boolean> = {
-        '49': s.t < 104,
-        '193': s.t >= QRS_START && s.t < stop,
-        '265': s.t >= NORMAL_END && s.t < RBBB_END,
-        '412': s.t >= startT && s.t < 512,
-      }
       const active = waves[b.dataset.wave ?? '']
       b.classList.toggle('active', active)
     }
