@@ -6,6 +6,7 @@ import {deform} from '@heart/cycle'
 const vertexShader=`
 attribute float part,band;
 uniform float k, A, ten, early;
+uniform vec3 rvKTE;
 varying vec3 norm, origin;
 varying float trim;
 varying float kind, depth;
@@ -14,17 +15,20 @@ vec3 motion(vec3 p){
   bool inner=(part==3.||part==4.);
   float v=smoothstep(426.,585.,y), h=clamp((y-535.)/462.,0.,1.);
   float axis=663.+88.*h;
-  float twist=(k*.065+(inner?0.:ten*.021))*(h*1.7-.67)*v;
-  float r=1.-(.135*k+(inner?0.:.011*ten))*v;
+  // Same oblique transition as cycle.deform. Each cavity moves as one unit.
+  float rightMix=inner?(part==4.?1.:0.):1.-smoothstep(axis-52.,axis+52.,x);
+  float vk=mix(k,rvKTE.x,rightMix), vt=mix(ten,rvKTE.y,rightMix), ve=mix(early,rvKTE.z,rightMix);
+  float twist=(vk*.065+(inner?0.:vt*.021))*(h*1.7-.67)*v;
+  float r=1.-(.135*vk+(inner?0.:.011*vt))*v;
   float c=cos(twist),d=sin(twist);
   float X=axis+r*((x-axis)*c+(z-40.)*d);
   float Z=40.+r*((z-40.)*c-(x-axis)*d);
-  float Y=y+smoothstep(276.,453.,y)*k*(49.-60.*h)+(inner?1.:smoothstep(276.,453.,y))*early*4.;
+  float Y=y+smoothstep(276.,453.,y)*vk*(49.-60.*h)+(inner?1.:smoothstep(276.,453.,y))*ve*4.;
   if(inner){
     float ctr=part==4.?545.+109.*h:810.-18.*h;
-    X-=k*v*(x-ctr)*(part==4.?.176:.205);
-    Z-=k*v*(z-42.)*.172;
-    Y-=k*v*h*16.;
+    X-=vk*v*(x-ctr)*(part==4.?.176:.205);
+    Z-=vk*v*(z-42.)*.172;
+    Y-=vk*v*h*16.;
   }else{
     float base=515.+300.*smoothstep(615.,718.,x);
     float a=(1.-smoothstep(467.,544.,y))*smoothstep(179.,370.,y)*A;
@@ -32,7 +36,7 @@ vec3 motion(vec3 p){
   }
   if(part==7.||part==8.){
     float w=smoothstep(379.,550.,y);
-    float m=ten*(.97-.81*smoothstep(273.,499.,y))*(1.-smoothstep(270.,380.,y));
+    float m=vt*(.97-.81*smoothstep(273.,499.,y))*(1.-smoothstep(270.,380.,y));
     X=x+(X-x)*w+(x-701.)*.009*m;
     Y=y+(Y-y)*w+2.*m;
     Z=z+(Z-z)*w;
@@ -169,7 +173,7 @@ export function anatomy(canvas,data){
   const rig=new T.Group(),overlay=new T.Scene()
   overlay.add(rig)
   const electric=makeElectric(T,rig,point),flow=makeFlow(T,rig,point)
-  const u={ms:{value:0},A:{value:0},k:{value:0},ten:{value:0},early:{value:0},excitement:{value:1}}
+  const u={rvKTE:{value:new T.Vector3()},ms:{value:0},A:{value:0},k:{value:0},ten:{value:0},early:{value:0},excitement:{value:1}}
   const mat=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:u,side:T.DoubleSide})
   const cu={onLayer:{value:new T.Vector4()},opacity:{value:.56}}
   const layers=['wall','cavity','vessels','coronary'].map((name,i)=>{
@@ -203,6 +207,8 @@ export function anatomy(canvas,data){
     const shape=opts.motion?state:rest
     const move=(x,y,z,type=0)=>point(...deform(x,y,z,type,shape))
     for(const k of ['k','A','ten','early'])u[k].value=shape[k]
+    const right=shape.rv??shape
+    u.rvKTE.value.set(right.k,right.ten,right.early)
     u.ms.value=state.t
     u.excitement.value=Number(opts.electric)
     cu.opacity.value=opts.opacity
@@ -225,7 +231,10 @@ export function anatomy(canvas,data){
     flow.valves.visible=opts.valves
     flow.blood.visible=opts.blood
     electric.electric.visible=opts.electric
-    if(opts.blood||opts.valves)flow.update(opts.motion?state:{...state,k:0},move)
+    if(opts.blood||opts.valves){
+      const fixed=opts.motion?state:{...state,k:0,rv:state.rv?{...state.rv,k:0}:undefined}
+      flow.update(fixed,move)
+    }
     if(opts.electric)electric.update(state,move)
     renderer.render(overlay,camera)
     return (coords)=>{

@@ -26,11 +26,45 @@ export function beat(ms){
   return {t,V,k,phase:phases.findLastIndex(p=>t>=p[0]),fi,fo,av,sl,iflux,oflux,ten,at,
     A:.84*at-.32*pulse(169,498,558,720,t),early:ten*V,rel:pulse(481,517,557,608,t),U:1-k*.10}
 }
+
+// Illustrative mechanical offset, independent of QRS duration. Keep the atria
+// and left heart on their original clock. Ease the right ventricle into its
+// lag before tension develops, then catch up during right ventricular filling.
+export function withRightDelay(state,clock){
+  const delay=30
+  const at=clock?clock.fromRef:t=>t
+  const ms=at(state.t)
+  const onset=at(150),full=at(186)+delay,release=at(560)+delay
+  const returning=ms>release
+  const start=returning?release:onset,end=returning?(clock?.rr??800):full
+  const u=clamp((ms-start)/(end-start))
+  const blend=u*u*(3-2*u)
+  const local=ms-delay*(returning?1-blend:blend)
+  const rv=clock?clock.state(local):beat(local)
+  // Flux is a volume derivative per real millisecond, including both the
+  // rate adaptation in clock.state and this chamber-specific time warp.
+  const slope=1+(returning?1:-1)*delay*6*u*(1-u)/(end-start)
+  rv.iflux*=slope
+  rv.oflux*=slope
+  rv.A=state.A
+  rv.at=state.at
+  return {...state,rv}
+}
+
 // This deformation field has the same coordinates and parameters as the vertex shader.
 // Ventricular cavities translate rigidly in the two isovolumic intervals.
 export function deform(x,y,z,type,s){
-  const {k,A,ten,early}=s, inner=type===1||type===2
+  const {A,rv}=s, inner=type===1||type===2
   const v=S(426,585,y),h=clamp((y-535)/462),axis=663+88*h
+  // Assign whole cavities to one side. Blend the wall and attached structures
+  // across the oblique septal axis to avoid tearing the shared surface.
+  let {k,ten,early}=s
+  if(rv){
+    const right=inner?(type===1?1:0):1-S(axis-52,axis+52,x)
+    k+=(rv.k-k)*right
+    ten+=(rv.ten-ten)*right
+    early+=(rv.early-early)*right
+  }
   const twist=(k*.065+(inner?0:ten*.021))*(h*1.7-.67)*v
   const r=1-(.135*k+(inner?0:.011*ten))*v,c=Math.cos(twist),d=Math.sin(twist)
   let X=axis+r*((x-axis)*c+(z-40)*d), Z=40+r*((z-40)*c-(x-axis)*d)

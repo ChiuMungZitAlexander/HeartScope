@@ -279,12 +279,13 @@ export function makeFlow(THREE, root, point) {
   function update(s,move) {
     cursor=0;
     for(const r of routes) {
-      const op = r.out?s.sl:s.av;
-      const flow = r.out?s.oflux:s.iflux;
+      const side = r.right && s.rv ? s.rv : s;
+      const op = r.out?side.sl:side.av;
+      const flow = r.out?side.oflux:side.iflux;
       const show = blood.visible && op>.04 && flow>0;
       if(!show && !(valves.visible && r.valve)) continue;
-      rig(r,move,s,op);
-      if(show) stream(r,op,r.out?s.fo:s.fi,flow);
+      rig(r,move,side,op);
+      if(show) stream(r,op,r.out?side.fo:side.fi,flow);
     }
     marks.visible=cursor>0;
     particles.setDrawRange(0,cursor/verts*(seg+1)*6);
