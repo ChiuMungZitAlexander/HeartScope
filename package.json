@@ -5,10 +5,14 @@
   "type": "module",
   "packageManager": "bun@1.5.0",
   "scripts": {
-    "build": "bun build.mjs",
-    "test": "bun test",
+    "dev": "bun scripts/dev.ts",
+    "build": "bun scripts/build.ts",
     "mesh": "bun prepare.mjs",
-    "typecheck": "bun --bun tsc --noEmit"
+    "typecheck": "bun --bun tsc -p tsconfig.json && bun --bun tsc -p tsconfig.tools.json",
+    "test": "bun test",
+    "format": "bun fmt src scripts tests index.html package.json tsconfig*.json",
+    "format:check": "bun fmt --check src scripts tests index.html package.json tsconfig*.json",
+    "lint": "bun lint --no-script --max-warnings=0 src tests scripts"
   },
   "dependencies": {
     "three": "0.187.0"

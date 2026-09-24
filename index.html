@@ -1,517 +1,442 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#081524">
-<title>HeartScope · 正常传导与右束支阻滞对照 · v0.3</title>
-<style>
-*{box-sizing:border-box}
-:root{color-scheme:dark;--fg:#edf5ff;--muted:#a1b5cd;--dim:#819ab5;--mint:#6de9d6;--line:#20354b;--raised:#12273b;--blue:#84d9ff;--pink:#ff9eac;--gold:#ffcf74;--pad:clamp(18px,2.05vw,38px);--bar:clamp(56px,7.5dvh,74px);--lower:clamp(152px,20.6dvh,226px);--side:clamp(266px,21vw,332px);--family:"Avenir Next","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
-body{margin:0;background:#081524;color:var(--fg);font:14px/1.45 var(--family);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
-body,button{user-select:none;-webkit-user-select:none}
-button,input{font:inherit;color:inherit}
-button{background:none;border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0;touch-action:manipulation;border-radius:7px;white-space:nowrap;transition:color .14s,background .14s,opacity .14s}
-button:hover{background:#91c8ff13;color:white}
-button:focus-visible,input:focus-visible,[tabindex]:focus-visible,a:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
-svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;flex-shrink:0;display:block}
-h1,h2,h3,p{margin:0} h1,h2,h3{font-weight:600}
-#app{height:100vh;height:100dvh;min-height:590px;display:grid;grid-template-rows:var(--bar) minmax(0,1fr) var(--lower);grid-template-columns:minmax(0,1fr) var(--side);overflow:hidden}
-header{grid-column:1/-1;display:flex;align-items:center;padding:0 var(--pad);border-bottom:1px solid var(--line);gap:20px;background:#091726}
-.brand{display:flex;align-items:center;gap:10px;font-size:22px;letter-spacing:-.8px;font-weight:650;line-height:1}
-.brand svg{color:var(--mint);width:34px;height:34px;stroke-width:2.5}
-.divider{width:1px;height:20px;background:#2a4055}
-h1{font-size:16px;font-weight:500;letter-spacing:.8px;color:#d9e5f6}
-.rhythm{display:flex;align-items:center;gap:9px;font-size:13px;color:#c1d0e3;margin-left:auto}
-.rhythm b{margin-left:8px;font-size:18px;color:#ecf6ff;font-weight:550}
-.rhythm small{font-size:13px;margin-left:-5px}
-.led{width:7px;height:7px;background:var(--mint);border-radius:50%;box-shadow:0 0 12px #51ffda75}
-#tools{display:flex;align-items:center;gap:6px;margin:0 -7px}
-.ic{height:36px;min-width:36px;color:#bacce1;border-radius:7px}
-#panelOpen,#miniPhase{display:none}
-#stage{position:relative;overflow:hidden;min-width:0;min-height:0;background:radial-gradient(ellipse closest-side at 50% 50%,#152f47 0%,#0b1e33 80%,#071526 150%,#061322 250%);isolation:isolate}
-#stage:before{content:"";inset:0;position:absolute;background:radial-gradient(#afdfff14 .65px,transparent .98px) 50% 50% / 22px 22px;mask-image:radial-gradient(ellipse,#0001,#000 85%)}
-#heart,#tags{position:absolute;inset:0;width:100%;height:100%;display:block}
-#heart{cursor:grab;touch-action:none}
-#heart:active{cursor:grabbing}
-#tags{pointer-events:none}
-#view,#labels,.zoom{display:flex;align-items:center;position:absolute;padding:3px;background:#0c1d2ed9;border:1px solid #2a4056;border-radius:10px;backdrop-filter:blur(10px)}
-#view{left:var(--pad);top:21px;gap:2px}
-#view button,#speeds button{font-size:13px;color:#9db2c9;height:31px;padding:0 13px;font-weight:500;border-radius:6px}
-#view button[aria-pressed=true],#speeds button[aria-pressed=true]{background:#223e54;color:#eff9ff;box-shadow:0 1px 3px #0002}
-#view button:hover,#speeds button:hover{color:#fff}
-#labels{right:22px;top:21px;color:var(--muted);padding:8px 12px;font-size:13px}
-#labels svg{width:17px;height:17px}
-#labels[aria-pressed=true]{color:#c8f6f1;border-color:#3c666e;background:#143440b8}
-#labels:hover{background:#25445a}
-.zoom{right:22px;bottom:22px;font-size:13px}
-.zoom .ic{height:32px;min-width:33px}
-.zoom svg{width:17px;height:17px}
-#scale{min-width:46px;color:#c0d3e6;font-weight:500;text-align:center}
-.zoom .divider{margin:0 4px;height:15px}
-.hint{display:flex;position:absolute;bottom:28px;left:var(--pad);gap:10px;align-items:center;color:#91a9c2;font-size:13px;pointer-events:none;text-shadow:0 1px 5px #081422}
-.hint svg{width:19px;height:19px}
-#loading,#empty{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:15px;line-height:1.9;color:#c4d9ee;text-align:center;max-width:88%;background:#0c2136;padding:15px 22px;border:1px solid var(--line);border-radius:14px}
-#empty button{color:var(--mint);padding:2px 8px}
-[hidden]{display:none!important}
-aside{background:#0b1a2b;border-left:1px solid var(--line);padding:0 clamp(18px,1.75vw,28px);min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#253e52 transparent;z-index:2;--row:clamp(33px,4.55dvh,54px)}
-#moment{padding:clamp(16px,2.9dvh,34px) 0 clamp(16px,2.45dvh,30px);border-bottom:1px solid var(--line)}
-.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
-#moment h2{font-size:clamp(21px,2.7dvh,28px);letter-spacing:.03em;line-height:1.4}
-#elapsed{color:var(--mint);font-size:14px;font-weight:550}
-#explain{text-wrap:balance;margin-top:9px;font-size:14px;color:#b2c5db;line-height:1.72;min-height:3.44em}
-.gates{display:flex;gap:16px;margin-top:clamp(12px,2.4dvh,27px);font-size:13px;justify-content:space-between}
-.gates div{display:flex;gap:8px;align-items:center}
-.gates span{color:#b2c5db}
-.gates b{font-weight:550;background:#1c3044;padding:3px 8px;font-size:12px;border-radius:5px;line-height:1.45;color:#b2c5db}
-.gates b.open{color:#7af5dc;background:#103939}
-#layers{padding-top:clamp(12px,2.3dvh,28px);padding-bottom:12px}
-#layers h3{font-size:16px;letter-spacing:.03em}
-#layers h3 svg{width:18px;height:18px}
-#layers .row{margin-bottom:9px}
-.reset{color:#91adc7;font-size:12px;padding:5px;margin-right:-5px}
-.layer{width:100%;height:var(--row);gap:12px;font-size:14px;color:#dce9f8;letter-spacing:.2px}
-.layer>span{text-align:left;flex:1}
-.layer svg{width:20px;height:20px;color:var(--tone)}
-.layer[aria-checked=false]{color:#88a0b9}
-.layer[aria-checked=false] svg{color:#69839b}
-.switch{width:32px;height:18px;background:#324860;border-radius:12px;position:relative;transition:background .15s}
-.switch:after{content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:50%;background:#c2d1de;transition:transform .16s}
-[aria-checked=true] .switch{background:#51cebd}
-[aria-checked=true] .switch:after{background:#092c34;transform:translateX(14px)}
-.layer:hover{background:#243e544f;box-shadow:0 0 0 6px #243e544f}
-#opacityBox{display:flex;align-items:center;gap:9px;margin:0 1px 6px 32px;color:#97b0c8;font-size:12px;height:26px}
-#opacityBox.off{opacity:.45}
-#opacityBox output{min-width:33px;text-align:right}
-#opacity{appearance:none;-webkit-appearance:none;background:transparent;flex:1;min-width:44px;width:30px;height:22px;cursor:pointer;margin:0}
-#opacity::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(to right,#80d7ce var(--val),#294459 var(--val))}
-#opacity::-webkit-slider-thumb{appearance:none;width:12px;height:12px;background:#dafffa;border-radius:50%;margin-top:-4px}
-#opacity::-moz-range-track{height:4px;border-radius:4px;background:#294459}
-#opacity::-moz-range-thumb{width:12px;height:12px;background:#dafffa;border:none;border-radius:50%}
-#opacity::-moz-range-progress{background:#80d7ce}
-#dynamics{margin:7px 0 0;border-top:1px solid var(--line);padding-top:7px}
-dialog{color:#d8e8f8;background:#0e2134;border:1px solid #304a62;border-radius:18px;width:min(520px,94vw);max-height:86dvh;padding:25px 28px 30px;line-height:1.8;box-shadow:0 16px 100px #0007;user-select:text}
-dialog::backdrop,#shade{background:#020d1ead;backdrop-filter:blur(5px)}
-dialog h2{font-size:21px;font-weight:600}
-dialog h3{font-size:15px;color:var(--mint);margin:19px 0 4px}
-dialog p,dialog li{font-size:14px;color:#bed0e4}
-dialog a{color:#93dcff}
-dialog ul{margin:4px 0 0;padding-left:1.25em}
-dialog details{font-size:12px;color:#b4c8de}
-dialog summary{cursor:pointer;font-size:13px;margin:12px 0 4px}
-dialog pre{white-space:pre-wrap;font:12px/1.5 monospace}
-#shade{position:absolute;inset:0;z-index:1}
-#panelClose{display:none}
-:root{--bar:clamp(54px,7.1dvh,68px);--deck:clamp(234px,33dvh,380px);--pad:clamp(15px,1.9vw,34px);--controls:clamp(57px,7.4dvh,74px);--side:clamp(260px,21.6vw,340px)}
-#app{grid-template-rows:var(--bar) minmax(0,1fr) var(--deck) var(--controls);grid-template-areas:"head head" "heart layers" "traces traces" "transport transport";min-height:610px}
-header{grid-area:head;gap:16px}#stage{grid-area:heart}aside{grid-area:layers}
-.brand small{padding:2px 5px;margin:1px 0 0 2px;background:#132c3b;color:#87c8c7;font-size:11px;line-height:1.3;letter-spacing:.1px;border-radius:4px;font-weight:550}
-#rateBox{display:flex;align-items:center;gap:9px;color:#d5e8f3}
-#rateBox button{width:26px;height:26px;background:#142a3e;border:1px solid #2a4359}
-#rateBox button:hover{background:#22415b}#rateBox button:disabled{opacity:.5;cursor:default}
-#rateBox svg{width:16px;height:16px}
-.pulseValue{font-size:12px;color:#a5bed6;display:flex;align-items:baseline;gap:5px}
-#rateValue{font-size:19px;font-weight:600;color:#e8faf9;min-width:32px;text-align:center}
-#bpm{width:clamp(78px,8vw,156px);height:30px;cursor:pointer;margin:0 4px;appearance:none;background:transparent;--fill:37.5%}
-#bpm::-webkit-slider-runnable-track{background:linear-gradient(to right,#68dcc8 var(--fill),#30465f var(--fill));height:4px;border-radius:10px}
-#bpm::-webkit-slider-thumb{appearance:none;width:13px;height:13px;border-radius:50%;background:#aff8e7;margin-top:-4.5px;box-shadow:0 0 7px #3c756e75}
-#bpm::-moz-range-track{height:4px;background:#30465f}
-#bpm::-moz-range-progress{height:4px;background:#68dcc8}
-#bpm::-moz-range-thumb{background:#aff8e7;border:none;border-radius:50%}
-#view,#labels{top:16px}
-.zoom{bottom:16px}
-.hint{bottom:23px;font-size:12px}
-aside{--row:clamp(29px,calc((52.5dvh - 222px)/8),45px);padding-inline:clamp(17px,1.6vw,26px)}
-#moment{padding:clamp(12px,1.8dvh,20px) 0}
-#moment h2{font-size:clamp(20px,2.55dvh,27px)}
-#explain{font-size:13px;margin-top:6px;line-height:1.65;min-height:3.3em}
-.gates{margin-top:12px;gap:6px}
-.gates div{gap:6px}
-#layers{padding:10px 0 8px}
-#layers .row{margin:0 0 4px}
-#layers h3{font-size:15px}
-.layer{font-size:13px;gap:11px}
-.layer svg{width:18px;height:18px}
-#opacityBox{margin:0 1px 4px 29px;height:22px}
-#dynamics{margin-top:4px;padding-top:4px}
-#trace{grid-area:traces;min-width:0;min-height:0;display:grid;grid-template-rows:clamp(45px,5.9dvh,56px) minmax(0,1fr) 29px;padding:0 var(--pad);border-top:1px solid #304459;background:#0a192a}
-#ribbon,#readout,#layouts,#waveKeys,.leadTitle,.selection,#chartOptions,.legend{display:flex;align-items:center}
-#ribbon{gap:clamp(12px,1.6vw,28px);white-space:nowrap;min-width:0}
-.leadTitle{gap:8px;font-size:15px;letter-spacing:.2px}
-.leadTitle svg{color:var(--mint);width:22px}
-.seg,#speeds{border-radius:8px;background:#061321;border:1px solid var(--line);padding:3px;gap:2px}
-.seg button{gap:7px;height:26px;color:#90aac3;font-size:13px;padding:0 12px;border-radius:5px}
-.seg button svg{height:15px;width:16px;stroke-width:1.65}
-.seg button[aria-pressed=true]{background:#1b3b49;color:var(--mint);font-weight:550}
-.seg button:hover,#speeds button:hover,#chartOptions button:hover{color:#f2fdff}
-.selection{gap:9px;color:#a5c8d8;font-size:13px}
-#voltage{min-width:75px;font-size:13px;line-height:1;color:#dbe9f8}
-.choice{display:inline-flex;position:relative;align-items:center;color:#c7d9ea}
-.choice:after{content:"";position:absolute;right:10px;height:5px;width:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);pointer-events:none}
-.choice select{border-radius:7px;appearance:none;cursor:pointer;padding:0 25px 0 10px;height:30px;font:500 13px var(--family);color:inherit;background:#0f2336;border:1px solid #284056;text-align:left}
-select:focus-visible{outline:2px solid var(--mint)}
-.choice select:hover{border-color:#4b707f}
-#lead{min-width:62px;color:#7fead7;font-weight:600;background:#112f3a;border-color:#25515c}
-#chartOptions{margin-left:auto;gap:8px}
-#chartOptions button{color:#b4c9df;gap:6px;font-size:13px;padding:0 9px;min-height:30px}
-#chartOptions button svg{width:17px;height:17px}
-#chartOptions button[aria-pressed=true]{background:#173c44;color:#82f1da}
-#chartOptions #measure[aria-pressed=true]{color:#ffcf83;background:#433526}
-#chartOptions #volume[aria-pressed=true]{color:#b6d0ff;background:#17314e}
-#chartOptions .ic{min-width:32px;height:32px;padding:0}
-#waveArea{position:relative;min-width:0;min-height:0}
-#plot{display:block;contain:size;position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
-#tooltip,#measurement{position:absolute;z-index:1;box-shadow:0 3px 15px #030e1f99;border:1px solid #3c5b73;background:#0b1a2bf2;backdrop-filter:blur(6px);border-radius:7px;font-size:12px;color:#eaf5ff;white-space:nowrap}
-#tooltip{padding:5px 9px;pointer-events:none}
-#measurement{top:5px;right:6px;display:flex;align-items:center;gap:6px;padding:3px 4px 3px 10px;color:#ffe0a9;border-color:#87663d;pointer-events:none}
-#clear{pointer-events:auto;width:22px;height:22px}#clear svg{width:14px;height:14px}
-#readout{gap:18px;font-size:12px;color:#90a8c2;justify-content:space-between;position:relative}
-#layoutText{color:#abc4d6}
-.legend{gap:16px}
-#waveKeys{gap:7px;position:absolute;left:50%;transform:translateX(-50%)}
-#waveKeys button{height:22px;padding-inline:10px;font-size:12px;color:#a6bfd7}
-#waveKeys button.active{color:#ffcb75;background:#392f25}
-#waveKeys button:hover{color:#fff}
-#transport{grid-area:transport;min-width:0;display:flex;align-items:center;gap:clamp(16px,2.2vw,36px);border-top:1px solid #213548;padding:0 var(--pad);background:#0c1d2e}
-#keys,#speeds{display:flex;align-items:center}
-#keys{gap:8px}
-#keys .ic svg{width:18px;height:18px}
-#play{height:40px;width:40px;border-radius:50%;color:#072930;background:var(--mint);box-shadow:0 0 22px #56dec720}
-#play svg{width:20px;height:20px;fill:currentColor;stroke:none}
-#play:hover{background:#adfff0}
-#play:active{transform:scale(.96)}
-#speeds button{padding:0 9px;height:26px;font-size:12px;color:#a1b9d2;border-radius:5px}
-#speeds button[aria-pressed=true]{background:#1c3c48;color:var(--mint);font-weight:550}
-.time{color:#9cb2ca;font-size:13px;white-space:nowrap}
-.time b{display:inline-block;min-width:28px;text-align:right;color:#e3f5fd;font-size:15px;font-weight:550}
-#rr{display:inline-block;min-width:26px}
-#stops{flex:1;min-width:0;display:flex;align-items:center;gap:4px}
-#stops button{height:32px;flex:1;font-size:13px;color:#abc1d7;letter-spacing:.22px;border-radius:6px;background:#13283c}
-#stops button:hover{color:white;background:#233f57}
-#stops button.current{color:#80f4df;background:#154149;font-weight:550}
-#app[data-layout=list]:not(.focused){grid-template-columns:38% minmax(0,1fr);grid-template-rows:var(--bar) minmax(0,1fr) var(--controls);grid-template-areas:"head head" "heart traces" "transport transport"}
-#app[data-layout=list]:not(.focused) #trace{border:0;border-left:1px solid var(--line);padding:0 16px}
-#app[data-layout=list]:not(.focused) #ribbon{gap:10px}
-#app[data-layout=list]:not(.focused) #chartOptions button span,#app[data-layout=list]:not(.focused) .leadTitle,#app[data-layout=list]:not(.focused) #tip{display:none}
-#app[data-layout=list]:not(.focused) #chartOptions{gap:3px}
-#app[data-layout=list]:not(.focused) #waveKeys{position:static;transform:none}
-#app[data-layout=list] #panelOpen{display:flex;gap:6px;padding:0 8px}
-#app[data-layout=list] #hint{display:none}
-#app[data-layout=list] #miniPhase{display:inline-flex}
-#app[data-layout=list] aside{position:fixed;inset:0 0 0 auto;display:none;z-index:4;--row:clamp(36px,5.5dvh,48px);width:min(325px,93vw)}
-#app[data-layout=list] #panelClose{display:inline-flex;float:right;margin:-4px -6px 0 5px}
-#miniPhase{position:absolute;left:var(--pad);bottom:16px;height:39px;font-size:13px;gap:12px;padding:0 12px;background:#0a1e30eb;border:1px solid #28465b;color:var(--fg)}
-#miniPhase b{font-weight:500;color:var(--mint)}
-#shade{position:fixed;z-index:3}
-#app aside.show{display:block}
-#app.focused{grid-template-columns:1fr;grid-template-rows:var(--bar) minmax(0,1fr) var(--controls);grid-template-areas:"head" "traces" "transport"}
-#app.focused #stage,#app.focused aside,#app.focused #panelOpen,#app.focused #shade{display:none}
-#app.focused #trace{border-top:none}
-@media(max-height:870px){
- aside{--row:clamp(26px,calc((52dvh - 190px)/8),36px)}
- #moment{padding:10px 0}#explain{font-size:13px;margin-top:4px}.gates{margin-top:7px}
- #layers{padding-top:7px}#layers .row{margin-bottom:1px}
- #opacityBox{height:20px;margin-bottom:2px}#dynamics{padding-top:3px;margin-top:3px}
- #view,#labels{top:12px}.zoom,#miniPhase{bottom:12px}.hint{bottom:20px}
- #play{width:37px;height:37px}
-}
-@media(max-height:760px) and (min-width:931px){
- :root{--side:280px}
- aside{--row:clamp(30px,4.7dvh,37px)}
- #other,#dynamics{display:grid;grid-template-columns:1fr 1fr;column-gap:14px}
- #toggle-blood{grid-column:1/-1}
- #opacityBox{margin-left:25px}
- #dynamics{padding-top:1px;margin-top:1px}
- .layer{gap:5px;font-size:12px}.layer svg{width:15px;height:15px}
- .switch{width:28px;height:16px}.switch:after{width:10px;height:10px}
- [aria-checked=true] .switch:after{transform:translateX(12px)}
- #explain{font-size:12px}#moment{padding:10px 0}.gates{margin-top:6px}
-}
-@media(max-width:1190px){
- :root{--pad:15px}
- header{gap:12px}#transport{gap:14px}#keys{gap:4px}#speeds button{padding:0 7px}
- #stops button{font-size:12px;letter-spacing:0}
- #chartOptions{gap:5px}
- #app[data-layout=list]:not(.focused) .seg button svg{display:none}
- #ribbon{gap:14px}
- .seg button{padding:0 9px}
- #view button{padding:0 9px}.zoom,#labels{right:14px}
- .hint{font-size:11px}
-}
-@media(max-width:1020px){
- #chartOptions button span{display:none}#chartOptions button{padding:0 7px}
- #transport{gap:10px}#stops{gap:2px}
- #ribbon{gap:10px}
- .brand small{display:none}
-}
-@media(max-width:930px),(max-height:660px){
- #app{grid-template-columns:1fr;grid-template-areas:"head" "heart" "traces" "transport"}
- #panelOpen{display:flex;gap:6px;padding:0 6px}
- #panelClose{display:inline-flex;float:right;margin:-6px -7px 0 3px}
- aside{position:fixed;inset:0 0 0 auto;width:min(314px,94vw);display:none;--row:clamp(36px,5.4dvh,48px);box-shadow:-12px 0 50px #0003;z-index:4}
- #moment{padding-top:22px}
- #miniPhase{display:inline-flex}
- #hint,.rhythm span,.rhythm .led{display:none}
- #transport{gap:9px}#keys .ic{min-width:28px}#speeds button{padding:0 6px}
- #stops{overflow-x:auto;scrollbar-width:thin}#stops button{min-width:63px;padding:0 6px}
- #ribbon .leadTitle{display:none}
-}
-@media(max-width:1080px) and (orientation:portrait), (max-width:900px){
- #app[data-layout=list]:not(.focused){grid-template-columns:1fr;grid-template-rows:var(--bar) minmax(0,1fr) minmax(420px,52dvh) var(--controls);grid-template-areas:"head" "heart" "traces" "transport"}
- #app[data-layout=list]:not(.focused) #trace{border-top:1px solid var(--line);border-left:0}
-}
-@media(max-width:775px){
- :root{--bar:51px;--pad:11px;--controls:86px;--deck:clamp(245px,37dvh,350px)}
- #app{min-height:660px}
- header{gap:5px}.brand{font-size:17px;gap:6px}.brand svg{width:26px;height:26px}
- header .divider,header h1,#full{display:none}
- #rateBox{gap:3px}#rateValue{font-size:15px;min-width:24px}#tools{gap:0}
- #bpm{width:68px}
- .pulseValue{gap:2px}
- #panelOpen,#app[data-layout=list] #panelOpen{font-size:0;gap:0;padding:0;width:30px}
- #view button{font-size:12px;height:26px;padding:0 8px}
- #labels{font-size:12px;padding:7px 9px}.zoom .ic{height:26px;min-width:26px}
- #miniPhase{height:34px;font-size:12px;padding:0 9px}
- #trace,#app[data-layout=list]:not(.focused) #trace{padding:0 var(--pad);grid-template-rows:72px minmax(0,1fr) 27px}
- #ribbon,#app[data-layout=list]:not(.focused) #ribbon{display:grid;grid-template-columns:1fr auto;grid-template-rows:32px 32px;gap:2px 4px;align-content:center}
- #chartOptions{grid-column:1/-1;justify-content:space-between;margin-left:0}
- #chartOptions button{min-height:26px;height:26px}#chartOptions button svg{width:16px}
- #chartOptions button#measure span{display:inline}
- .choice select{font-size:12px;height:26px}
- #lead{min-width:56px}#voltage{font-size:12px;min-width:67px}
- .seg button{padding:0 8px;font-size:12px;height:24px}.seg button svg,#tip{display:none}
- #layouts{width:max-content}
- #waveKeys{position:static;transform:none;gap:0}#waveKeys button{font-size:11px;padding-inline:5px}
- #readout{font-size:10px;gap:3px}.legend{gap:8px}
- #transport{display:grid;grid-template-rows:44px 32px;grid-template-columns:auto 1fr auto;gap:3px;padding-bottom:4px;align-content:center}
- #stops{grid-column:1/-1;gap:4px}#stops button{height:26px;font-size:11px}
- #speeds{justify-self:center;gap:0}#speeds button{padding:0 6px;height:23px;font-size:11px}
- #keys{gap:2px}#play{width:32px;height:32px}.time{font-size:11px}.time b{font-size:12px;min-width:21px}
- #keys .ic{min-width:23px}
- #app[data-layout=list]:not(.focused){min-height:850px;grid-template-rows:var(--bar) minmax(0,1fr) 435px var(--controls)}
-}
-@media(max-width:470px){#bpm{display:none} .selection{gap:5px}.seg button{padding:0 6px}#volume span{display:none}}
-@media(max-width:365px){.brand{font-size:15px}.brand svg{width:21px}.pulseValue{font-size:10px} #rateBox button{width:22px}#chartOptions button#measure span{display:none} .time{font-size:10px}#keys .ic{min-width:20px}#speeds button{padding:0 4px}.legend #layoutText{display:none}}
-/* Keep the complete layer palette reachable above the ECG. */
-#panel{container-type:size}
-#panel #layers{--row:clamp(26px,calc((100cqh - 247px) / 8),51px)}
-#panel.show #layers{--row:clamp(36px,5.3dvh,48px)}
-#panel .layer:hover{box-shadow:none}
-#panel #dynamics .layer:last-child{margin-bottom:2px}
-@media(max-height:890px) and (min-width:931px){
- :root{--side:clamp(280px,22vw,337px)}
- #panel #layers{--row:clamp(27px,calc((100cqh - 227px) / 5),46px)}
- #other,#dynamics{display:grid;grid-template-columns:1fr 1fr;column-gap:15px}
- #toggle-blood{grid-column:1/-1}
- #opacityBox{margin-left:25px}
- .layer{gap:6px;font-size:12px}.layer svg{width:16px;height:16px}
- .switch{width:28px;height:16px}.switch:after{width:10px;height:10px}
- [aria-checked=true] .switch:after{transform:translateX(12px)}
- #moment{padding:12px 0}.gates{margin-top:9px}
-}
-@media(max-height:760px) and (min-width:931px){
- #panel #layers{--row:clamp(26px,calc((100cqh - 202px) / 5),38px)}
- #moment{padding:8px 0}.gates{margin-top:6px}
-}
-@media(max-width:995px) and (min-width:901px){
- #app[data-layout=list]:not(.focused) #ribbon{gap:6px}
- #app[data-layout=list]:not(.focused) .seg button{padding-inline:6px}
- #app[data-layout=list]:not(.focused) #chartOptions button{padding-inline:5px;min-width:25px}
- #app[data-layout=list]:not(.focused) #voltage{min-width:61px;font-size:12px}
-}
-@media(min-width:776px) and (max-width:930px){
- #stops button{min-width:0;font-size:11px;padding-inline:0;letter-spacing:0}
- #transport{padding:0 10px;gap:8px}
- #speeds button{padding:0 4px}
-}
-@media(min-width:776px) and (max-width:876px){
- #app[data-layout=list]:not(.focused){grid-template-rows:var(--bar) minmax(0,1fr) min(54dvh,620px) var(--controls)}
-}
-@media(max-width:930px) and (max-height:760px) and (min-width:776px){
- #app[data-layout=list]:not(.focused){grid-template-columns:36% minmax(0,1fr);grid-template-rows:var(--bar) minmax(0,1fr) var(--controls);grid-template-areas:"head head" "heart traces" "transport transport"}
- #app[data-layout=list]:not(.focused) #ribbon{gap:4px}
- #app[data-layout=list]:not(.focused) .seg button{padding-inline:5px}
- #app[data-layout=list]:not(.focused) #voltage{display:none}
- #app[data-layout=list]:not(.focused) #chartOptions button{padding-inline:4px;min-width:23px}
- #app[data-layout=list]:not(.focused) #trace{padding-inline:10px}
- #app[data-layout=list] #view button{font-size:11px;padding-inline:5px}
- #app[data-layout=list] .zoom .ic{min-width:24px}
- #app[data-layout=list] #miniPhase b{display:none}
-}
-#waveKeys button{border:1px solid #273e55;background:#112538;color:#bfcee0;font-size:11px;border-radius:5px;height:21px}
-#waveKeys button.active{border-color:#694c2d;color:#ffce89;background:#3b3028}
-#waveKeys button:hover{border-color:#57778d;color:white}
-#readout{position:relative}
-#measurement{top:auto;right:0;bottom:0;background:#262827;box-shadow:none;padding:1px 2px 1px 8px;font-size:12px;white-space:pre}
-#measurement:not([hidden])~#tip{visibility:hidden}
-@media(max-width:1090px){#readout:has(#measurement:not([hidden])) #waveKeys{visibility:hidden}}
-@media(max-width:600px){#readout:has(#measurement:not([hidden])) .legend{visibility:hidden}}
-#app[data-layout=list] #readout:has(#measurement:not([hidden])) #waveKeys{visibility:hidden}
-#app[data-layout=list] #readout:has(#measurement:not([hidden])) #layoutText{display:none}
-#app[data-layout=list] #readout:has(#measurement:not([hidden])) #scaleText{white-space:nowrap}
-#app[data-layout=list] #readout:has(#measurement:not([hidden])){overflow:hidden}
-
-#electrical{font-size:12px;letter-spacing:.2px;color:#d9c08c;border-left:1px solid #284058;padding-left:16px}
-#app[data-layout=list] #electrical{display:none}
-@media(max-width:1190px){#electrical{display:none}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-<!--COMPARE_STYLE-->
-</style>
-</head>
-<body>
-<div id="app" data-scene="compare">
-<header>
- <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 18C-.5 6 12 1 20 10 28 1 40.5 6 36 18M7 24l13 12 12-11"/><path d="M2 20h11l4-8 5 16 4.5-10 2 2H38"/></svg>HeartScope<small>v0.3</small></div>
- <i class="divider"></i>
- <nav id="scenes" class="seg" aria-label="观察模式">
-  <button data-scene="compare" aria-pressed="true"><svg viewBox="0 0 24 20"><rect x="1" y="2" width="9" height="16" rx="1.5"/><rect x="14" y="2" width="9" height="16" rx="1.5"/></svg>同步对照</button>
-  <button data-scene="normal" aria-pressed="false">正常传导</button>
-  <button data-scene="rbbb" aria-pressed="false" title="完全性右束支传导阻滞">右束支阻滞</button>
- </nav>
- <div class="rhythm"><i class="led"></i><span>窦性心律</span></div>
- <div id="rateBox">
-  <button id="slower" title="心率减少 1 次/分" data-icon="minus"></button>
-  <label class="pulseValue" for="bpm"><output id="rateValue">75</output> bpm</label>
-  <input id="bpm" type="range" min="60" max="100" value="75" step="1" aria-label="模拟心率，每分钟心跳次数"/>
-  <button id="faster" title="心率增加 1 次/分" data-icon="plus"></button>
- </div><i class="divider"></i>
- <div id="tools"><button id="panelOpen" aria-controls="panel" aria-expanded="false" class="ic" data-icon="layers">图层</button><button id="help" class="ic" title="操作说明与模型来源" data-icon="info"></button><button id="full" class="ic" title="全屏" data-icon="expand"></button></div>
-</header>
-<main id="stage" aria-label="可旋转的心脏模型">
- <div id="hearts">
-  <section class="pane" id="standard">
-   <div class="caseTitle"><strong>正常传导</strong><span>QRS <b>85</b> ms</span></div>
-   <div class="surface"><canvas id="heart" tabindex="0" aria-label="正常传导心脏模型。拖动或按方向键旋转，滚轮缩放，双击复位"></canvas><canvas id="tags" aria-hidden="true"></canvas></div>
-  </section>
-  <section class="pane" id="blocked">
-   <div class="caseTitle"><strong>完全性右束支<span>传导</span>阻滞</strong><span>QRS <b>140</b> ms</span></div>
-   <div class="surface"><canvas id="heartB" tabindex="0" aria-label="完全性右束支传导阻滞心脏模型。拖动或按方向键旋转，滚轮缩放，双击复位"></canvas><canvas id="tagsB" aria-hidden="true"></canvas></div>
-  </section>
- </div>
- <nav id="view" aria-label="视角"><button data-view="0" aria-pressed="true">四腔视角</button><button data-view="1" aria-pressed="false">前面观</button><button data-view="2" aria-pressed="false">后面观</button></nav>
- <button id="labels" data-icon="tag" aria-pressed="true" title="显示或隐藏解剖标注">标注</button>
- <div id="hint" class="hint"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg><span id="gestures">点击标注定位　拖动旋转　滚轮缩放</span></div>
- <button id="miniPhase"><span id="miniPhaseText">心室射血</span><b>瓣膜状态</b></button>
- <div class="zoom"><button id="minus" class="ic" data-icon="minus" title="缩小"></button><span id="scale">100%</span><button id="plus" class="ic" data-icon="plus" title="放大"></button><i class="divider"></i><button id="home" class="ic" data-icon="center" title="重置视角"></button></div>
- <div id="linked"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7m2.2 5.8a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>视角联动</div>
- <div id="empty" hidden>当前没有可见的结构 <button id="showAll">恢复图层</button></div>
- <div role="status" id="loading">正在载入三维心脏…</div>
-</main>
-<section id="lesson" aria-label="同刻对照解读">
-  <div class="row lessonTime"><span>距 QRS 起点</span><output id="sinceQRS"></output></div>
-  <h2 id="pointTitle"></h2>
-  <p id="pointBody"></p>
-  <div class="duration">
-   <div class="row"><h3>QRS 时限</h3><b id="difference">相差 55 ms</b></div>
-   <div class="bars">
-    <button data-ref="245" title="定位正常 QRS 终点"><span>正常</span><i><u></u></i><b>85 ms</b></button>
-    <button data-ref="300" title="定位阻滞 QRS 终点"><span>阻滞</span><i><u></u></i><b>140 ms</b></button>
-    <div class="marker"><i id="barCursor"></i></div>
-   </div>
-  </div>
-  <div class="points">
-   <div class="row"><h3>关键波形</h3>
-    <button id="replay" title="以 0.1 倍速播放，停留在关键时刻"><svg viewBox="0 0 24 24"><path d="M8 5v14l12-7z"/></svg><span id="replayText">分步回放</span></button>
-   </div>
-   <div class="findings">
-    <button data-ref="265" data-channel="6"><svg viewBox="0 0 42 22"><path d="M1 13h6l3-4 4 11 7-18 5 11 5 2 6-2h4"/></svg><span>V1</span><strong>末段 R′ 波</strong></button>
-    <button data-ref="254" data-channel="0"><svg viewBox="0 0 42 22"><path d="M1 12h5l4-10 4 13q1 4 7 4t10-7h10"/></svg><span>I、V6</span><strong>宽 S 波</strong></button>
-    <button data-ref="412" data-channel="6"><svg viewBox="0 0 42 22"><path d="M1 9h6q5 0 9 6t10 0 9-6h6"/></svg><span>V1</span><strong>T 波倒置</strong></button>
-   </div>
-  </div>
-</section>
-<div id="shade" hidden></div>
-<aside id="panel" aria-label="心动时相与图层">
- <section id="moment">
- <button id="panelClose" class="ic" title="关闭图层" data-icon="close"></button>
- <div class="sideCaption">阻滞侧瓣膜</div>
- <div class="row"><h2 id="phase">心室射血</h2><span id="elapsed">324 ms</span></div>
- <p id="explain"></p>
- <div class="gates"><div title="二尖瓣与三尖瓣"><span id="avName">房室瓣</span><b id="av">关闭</b></div><div title="主动脉瓣与肺动脉瓣"><span id="slName">半月瓣</span><b id="sl" class="open">开放</b></div></div>
- <div id="rightGates" class="gates"><div><span>三尖瓣</span><b id="tricuspid"></b></div><div><span>肺动脉瓣</span><b id="pulmonary"></b></div></div>
- </section>
- <section id="layers">
-  <div class="row"><h3>模型图层</h3><button id="restore" class="reset">恢复默认</button></div>
-  <div id="structure"></div>
-  <div id="opacityBox"><label for="opacity">不透明度</label><input type="range" min="5" max="100" value="56" id="opacity" aria-label="心肌不透明度"><output for="opacity" id="opacityVal">56%</output></div>
-  <div id="other"></div>
-  <div id="dynamics"></div>
- </section>
-</aside>
-<section id="trace" aria-label="12 导联心电图">
-  <div id="ribbon">
-   <div class="leadTitle"><svg viewBox="0 0 24 24"><path d="M1 12h5l4-10 4.5 20 3.5-10h5"/></svg><strong>12 导联</strong></div>
-   <div id="layouts" class="seg" role="group" aria-label="心电图布局">
-    <button data-layout="key" aria-pressed="false" title="V1、I、V6">重点导联</button>
-    <button data-layout="grid" aria-pressed="true" title="3 行 4 列同步对照"><svg viewBox="0 0 22 18"><rect x="1" y="1.5" width="20" height="15" rx="1"/><path d="M6 2v14M11 2v14M16 2v14M1 6.5h20M1 11.5h20"/></svg>3×4</button>
-    <button data-layout="list" aria-pressed="false" title="12 行同步波形"><svg viewBox="0 0 20 18"><path d="M1 3h18M1 7h18M1 11h18M1 15h18"/></svg>12 行</button>
-    <button data-layout="single" aria-pressed="false" title="单导联放大"><svg viewBox="0 0 22 18"><path d="M1 10h5L9 2l4 14 3-8 2 2h3"/></svg>单导联</button>
-   </div>
-   <div class="selection"><label class="choice"><select id="lead" aria-label="选择导联" title="选择导联，双击波形可放大"></select></label>
-    <span id="voltage">0.00 mV</span></div>
-   <span id="electrical" title="模拟电活动"></span>
-   <div id="chartOptions">
-    <label class="choice"><select id="windowSize" aria-label="每列显示时长" title="每列显示时长，所有导联同步">
-      <option value="beat">单拍</option><option value="2500">2.5 秒</option><option value="5000">5 秒</option><option value="10000">10 秒</option>
-    </select></label>
-    <label class="choice"><select id="mode" aria-label="走纸方式" title="固定波形、扫描或滚动">
-      <option value="fixed">固定</option><option value="sweep">扫描</option><option value="scroll">滚动</option>
-    </select></label>
-    <button id="volume" aria-pressed="false" title="在选中导联上叠加相对左室容积"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M6 15c6 0 4-9 9-9s1 7 6 7"/></svg><span>左室容积</span></button>
-    <button id="measure" aria-pressed="false" title="测量两点间的时间和电压差"><svg viewBox="0 0 24 24"><path d="M2 15.5 15.5 2 22 8.5 8.5 22ZM6 12l2.2 2.2M9.5 8.5l2.2 2.2M13 5l2.2 2.2"/></svg><span>测量</span></button>
-    <button class="ic" id="focus" title="展开心电图" data-icon="expand" aria-pressed="false"></button>
-   </div>
-  </div>
-  <div id="waveArea">
-   <canvas id="plot" role="slider" aria-label="在心电图上拖动定位，双击放大" aria-valuemin="0" aria-valuemax="800" tabindex="0"></canvas>
-   <div id="tooltip" hidden></div>
-  </div>
-  <div id="readout">
-    <div class="legend"><span id="layoutText">同步</span><span id="scaleText"></span></div>
-    <div id="waveKeys" role="group" aria-label="定位电活动">
-     <button data-wave="49" title="P 波，心房去极化">P 波</button>
-     <button data-wave="193" title="QRS 波群，心室去极化">QRS</button>
-     <button data-wave="265" title="V1 或 V2 的末段 R′ 峰">R′</button>
-     <button data-wave="412" title="T 波，心室复极">T 波</button>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#081524" />
+    <title>HeartScope · 正常传导与右束支阻滞对照 · {{VERSION}}</title>
+    <style>
+      /* STYLES */
+    </style>
+  </head>
+  <body>
+    <div id="app" data-scene="compare">
+      <header>
+        <div class="brand">
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <path d="M4 18C-.5 6 12 1 20 10 28 1 40.5 6 36 18M7 24l13 12 12-11" />
+            <path d="M2 20h11l4-8 5 16 4.5-10 2 2H38" /></svg
+          >HeartScope<small>{{VERSION}}</small>
+        </div>
+        <i class="divider"></i>
+        <nav id="scenes" class="seg" aria-label="观察模式">
+          <button data-scene="compare" aria-pressed="true">
+            <svg viewBox="0 0 24 20">
+              <rect x="1" y="2" width="9" height="16" rx="1.5" />
+              <rect x="14" y="2" width="9" height="16" rx="1.5" /></svg
+            >同步对照
+          </button>
+          <button data-scene="normal" aria-pressed="false">正常传导</button>
+          <button data-scene="rbbb" aria-pressed="false" title="完全性右束支传导阻滞">
+            右束支阻滞
+          </button>
+        </nav>
+        <div class="rhythm"><i class="led"></i><span>窦性心律</span></div>
+        <div id="rateBox">
+          <button id="slower" title="心率减少 1 次/分" data-icon="minus"></button>
+          <label class="pulseValue" for="bpm"><output id="rateValue">75</output> bpm</label>
+          <input
+            id="bpm"
+            type="range"
+            min="60"
+            max="100"
+            value="75"
+            step="1"
+            aria-label="模拟心率，每分钟心跳次数"
+          />
+          <button id="faster" title="心率增加 1 次/分" data-icon="plus"></button>
+        </div>
+        <i class="divider"></i>
+        <div id="tools">
+          <button
+            id="panelOpen"
+            aria-controls="panel"
+            aria-expanded="false"
+            class="ic"
+            data-icon="layers"
+          >
+            图层</button
+          ><button id="help" class="ic" title="操作说明与模型来源" data-icon="info"></button
+          ><button id="full" class="ic" title="全屏" data-icon="expand"></button>
+        </div>
+      </header>
+      <main id="stage" aria-label="可旋转的心脏模型">
+        <div id="hearts">
+          <section class="pane" id="standard">
+            <div class="caseTitle">
+              <strong>正常传导</strong><span>QRS <b>85</b> ms</span>
+            </div>
+            <div class="surface">
+              <canvas
+                id="heart"
+                tabindex="0"
+                aria-label="正常传导心脏模型。拖动或按方向键旋转，滚轮缩放，双击复位"
+              ></canvas
+              ><canvas id="tags" aria-hidden="true"></canvas>
+            </div>
+          </section>
+          <section class="pane" id="blocked">
+            <div class="caseTitle">
+              <strong>完全性右束支<span>传导</span>阻滞</strong><span>QRS <b>140</b> ms</span>
+            </div>
+            <div class="surface">
+              <canvas
+                id="heartB"
+                tabindex="0"
+                aria-label="完全性右束支传导阻滞心脏模型。拖动或按方向键旋转，滚轮缩放，双击复位"
+              ></canvas
+              ><canvas id="tagsB" aria-hidden="true"></canvas>
+            </div>
+          </section>
+        </div>
+        <nav id="view" aria-label="视角">
+          <button data-view="0" aria-pressed="true">四腔视角</button
+          ><button data-view="1" aria-pressed="false">前面观</button
+          ><button data-view="2" aria-pressed="false">后面观</button>
+        </nav>
+        <button id="labels" data-icon="tag" aria-pressed="true" title="显示或隐藏解剖标注">
+          标注
+        </button>
+        <div id="hint" class="hint">
+          <svg viewBox="0 0 24 24">
+            <rect x="5" y="2" width="14" height="20" rx="7" />
+            <path d="M12 6v4" /></svg
+          ><span id="gestures">点击标注定位　拖动旋转　滚轮缩放</span>
+        </div>
+        <button id="miniPhase"><span id="miniPhaseText">心室射血</span><b>瓣膜状态</b></button>
+        <div class="zoom">
+          <button id="minus" class="ic" data-icon="minus" title="缩小"></button
+          ><span id="scale">100%</span
+          ><button id="plus" class="ic" data-icon="plus" title="放大"></button
+          ><i class="divider"></i
+          ><button id="home" class="ic" data-icon="center" title="重置视角"></button>
+        </div>
+        <div id="linked">
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7m2.2 5.8a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"
+            /></svg
+          >视角联动
+        </div>
+        <div id="empty" hidden>当前没有可见的结构 <button id="showAll">恢复图层</button></div>
+        <div role="status" id="loading">正在载入三维心脏…</div>
+      </main>
+      <section id="lesson" aria-label="同刻对照解读">
+        <div class="row lessonTime"><span>距 QRS 起点</span><output id="sinceQRS"></output></div>
+        <h2 id="pointTitle"></h2>
+        <p id="pointBody"></p>
+        <div class="duration">
+          <div class="row">
+            <h3>QRS 时限</h3>
+            <b id="difference">相差 55 ms</b>
+          </div>
+          <div class="bars">
+            <button data-ref="245" title="定位正常 QRS 终点">
+              <span>正常</span><i><u></u></i><b>85 ms</b>
+            </button>
+            <button data-ref="300" title="定位阻滞 QRS 终点">
+              <span>阻滞</span><i><u></u></i><b>140 ms</b>
+            </button>
+            <div class="marker"><i id="barCursor"></i></div>
+          </div>
+        </div>
+        <div class="points">
+          <div class="row">
+            <h3>关键波形</h3>
+            <button id="replay" title="以 0.1 倍速播放，停留在关键时刻">
+              <svg viewBox="0 0 24 24"><path d="M8 5v14l12-7z" /></svg
+              ><span id="replayText">分步回放</span>
+            </button>
+          </div>
+          <div class="findings">
+            <button data-ref="265" data-channel="6">
+              <svg viewBox="0 0 42 22"><path d="M1 13h6l3-4 4 11 7-18 5 11 5 2 6-2h4" /></svg
+              ><span>V1</span><strong>末段 R′ 波</strong>
+            </button>
+            <button data-ref="254" data-channel="0">
+              <svg viewBox="0 0 42 22"><path d="M1 12h5l4-10 4 13q1 4 7 4t10-7h10" /></svg
+              ><span>I、V6</span><strong>宽 S 波</strong>
+            </button>
+            <button data-ref="412" data-channel="6">
+              <svg viewBox="0 0 42 22"><path d="M1 9h6q5 0 9 6t10 0 9-6h6" /></svg><span>V1</span
+              ><strong>T 波倒置</strong>
+            </button>
+          </div>
+        </div>
+      </section>
+      <div id="shade" hidden></div>
+      <aside id="panel" aria-label="心动时相与图层">
+        <section id="moment">
+          <button id="panelClose" class="ic" title="关闭图层" data-icon="close"></button>
+          <div class="sideCaption">阻滞侧瓣膜</div>
+          <div class="row">
+            <h2 id="phase">心室射血</h2>
+            <span id="elapsed">324 ms</span>
+          </div>
+          <p id="explain"></p>
+          <div class="gates">
+            <div title="二尖瓣与三尖瓣"><span id="avName">房室瓣</span><b id="av">关闭</b></div>
+            <div title="主动脉瓣与肺动脉瓣">
+              <span id="slName">半月瓣</span><b id="sl" class="open">开放</b>
+            </div>
+          </div>
+          <div id="rightGates" class="gates">
+            <div><span>三尖瓣</span><b id="tricuspid"></b></div>
+            <div><span>肺动脉瓣</span><b id="pulmonary"></b></div>
+          </div>
+        </section>
+        <section id="layers">
+          <div class="row">
+            <h3>模型图层</h3>
+            <button id="restore" class="reset">恢复默认</button>
+          </div>
+          <div id="structure"></div>
+          <div id="opacityBox">
+            <label for="opacity">不透明度</label
+            ><input
+              type="range"
+              min="5"
+              max="100"
+              value="56"
+              id="opacity"
+              aria-label="心肌不透明度"
+            /><output for="opacity" id="opacityVal">56%</output>
+          </div>
+          <div id="other"></div>
+          <div id="dynamics"></div>
+        </section>
+      </aside>
+      <section id="trace" aria-label="12 导联心电图">
+        <div id="ribbon">
+          <div class="leadTitle">
+            <svg viewBox="0 0 24 24"><path d="M1 12h5l4-10 4.5 20 3.5-10h5" /></svg
+            ><strong>12 导联</strong>
+          </div>
+          <div id="layouts" class="seg" role="group" aria-label="心电图布局">
+            <button data-layout="key" aria-pressed="false" title="V1、I、V6">重点导联</button>
+            <button data-layout="grid" aria-pressed="true" title="3 行 4 列同步对照">
+              <svg viewBox="0 0 22 18">
+                <rect x="1" y="1.5" width="20" height="15" rx="1" />
+                <path d="M6 2v14M11 2v14M16 2v14M1 6.5h20M1 11.5h20" /></svg
+              >3×4
+            </button>
+            <button data-layout="list" aria-pressed="false" title="12 行同步波形">
+              <svg viewBox="0 0 20 18"><path d="M1 3h18M1 7h18M1 11h18M1 15h18" /></svg>12 行
+            </button>
+            <button data-layout="single" aria-pressed="false" title="单导联放大">
+              <svg viewBox="0 0 22 18"><path d="M1 10h5L9 2l4 14 3-8 2 2h3" /></svg>单导联
+            </button>
+          </div>
+          <div class="selection">
+            <label class="choice"
+              ><select id="lead" aria-label="选择导联" title="选择导联，双击波形可放大"></select
+            ></label>
+            <span id="voltage">0.00 mV</span>
+          </div>
+          <span id="electrical" title="模拟电活动"></span>
+          <div id="chartOptions">
+            <label class="choice"
+              ><select id="windowSize" aria-label="每列显示时长" title="每列显示时长，所有导联同步">
+                <option value="beat">单拍</option>
+                <option value="2500">2.5 秒</option>
+                <option value="5000">5 秒</option>
+                <option value="10000">10 秒</option>
+              </select></label
+            >
+            <label class="choice"
+              ><select id="mode" aria-label="走纸方式" title="固定波形、扫描或滚动">
+                <option value="fixed">固定</option>
+                <option value="sweep">扫描</option>
+                <option value="scroll">滚动</option>
+              </select></label
+            >
+            <button id="volume" aria-pressed="false" title="在选中导联上叠加相对左室容积">
+              <svg viewBox="0 0 24 24"><path d="M3 3v18h18M6 15c6 0 4-9 9-9s1 7 6 7" /></svg
+              ><span>左室容积</span>
+            </button>
+            <button id="measure" aria-pressed="false" title="测量两点间的时间和电压差">
+              <svg viewBox="0 0 24 24">
+                <path
+                  d="M2 15.5 15.5 2 22 8.5 8.5 22ZM6 12l2.2 2.2M9.5 8.5l2.2 2.2M13 5l2.2 2.2"
+                /></svg
+              ><span>测量</span>
+            </button>
+            <button
+              class="ic"
+              id="focus"
+              title="展开心电图"
+              data-icon="expand"
+              aria-pressed="false"
+            ></button>
+          </div>
+        </div>
+        <div id="waveArea">
+          <canvas
+            id="plot"
+            role="slider"
+            aria-label="在心电图上拖动定位，双击放大"
+            aria-valuemin="0"
+            aria-valuemax="800"
+            tabindex="0"
+          ></canvas>
+          <div id="tooltip" hidden></div>
+        </div>
+        <div id="readout">
+          <div class="legend"><span id="layoutText">同步</span><span id="scaleText"></span></div>
+          <div id="waveKeys" role="group" aria-label="定位电活动">
+            <button data-wave="49" title="P 波，心房去极化">P 波</button>
+            <button data-wave="193" title="QRS 波群，心室去极化">QRS</button>
+            <button data-wave="265" title="V1 或 V2 的末段 R′ 峰">R′</button>
+            <button data-wave="412" title="T 波，心室复极">T 波</button>
+          </div>
+          <div id="measurement" hidden>
+            <span id="measurementText"></span
+            ><button id="clear" title="清除测量" data-icon="close"></button>
+          </div>
+          <span id="bandKey">多出的 55 ms</span>
+          <span id="tip">双击波形放大</span>
+        </div>
+      </section>
+      <footer id="transport">
+        <div id="keys">
+          <button id="prev" title="后退 10 毫秒" class="ic" data-icon="prev"></button
+          ><button id="play" title="暂停" data-icon="pause"></button
+          ><button id="next" title="前进 10 毫秒" class="ic" data-icon="next"></button>
+        </div>
+        <div id="speeds" role="group" aria-label="播放速度">
+          <button>0.1×</button><button>0.25×</button><button>0.5×</button><button>1×</button>
+        </div>
+        <div class="time" title="当前心搏内时间和每拍时长">
+          <b id="ms">324</b> / <span id="rr">800</span> ms
+        </div>
+        <nav id="stops" aria-label="定位到时相并暂停"></nav>
+      </footer>
     </div>
-    <div id="measurement" hidden><span id="measurementText"></span><button id="clear" title="清除测量" data-icon="close"></button></div>
-    <span id="bandKey">多出的 55 ms</span>
-    <span id="tip">双击波形放大</span>
-  </div>
- </section>
- <footer id="transport">
-  <div id="keys"><button id="prev" title="后退 10 毫秒" class="ic" data-icon="prev"></button><button id="play" title="暂停" data-icon="pause"></button><button id="next" title="前进 10 毫秒" class="ic" data-icon="next"></button></div>
-  <div id="speeds" role="group" aria-label="播放速度"><button>0.1×</button><button>0.25×</button><button>0.5×</button><button>1×</button></div>
-  <div class="time" title="当前心搏内时间和每拍时长"><b id="ms">324</b> / <span id="rr">800</span> ms</div>
-  <nav id="stops" aria-label="定位到时相并暂停"></nav>
- </footer>
-</div>
-<dialog id="guide">
- <div class="row"><h2>HeartScope 使用说明</h2><button id="close" class="ic" title="关闭" data-icon="close"></button></div>
- <h3>先看这 55 ms</h3>
- <p>两颗心脏共用心率、时间轴和视角。默认暂停在 QRS 起点后 105 ms。此时正常侧 QRS 已结束，阻滞侧的右室还在激动。红叉标出右束支传导中断的位置，金色光点示意激动从左侧经室间隔传向右室。</p>
- <p>点击「分步回放」从 QRS 起点慢放。观察 V1 的第二个向上波峰 R′，再看同一时段 I 和 V6 向下的宽 S 波。点击两条 QRS 时限条可分别定格在两组 QRS 的终点。本例的 85 ms、140 ms 和两者相差的 55 ms 都是示例参数。</p>
- <p>「重点导联」和「单导联」将两组波形上下排列，3×4 和 12 行视图把它们叠加在同一刻度上。对照时，测量工具显示同一时间段内两组各自的电压变化。</p>
- <h3>旋转与定位</h3>
- <p>拖动旋转，滚轮或双指捏合缩放。按住 Shift 拖动、右键拖动或双指同向移动可平移。双击模型恢复四腔视角。</p>
- <p>空格播放或暂停。拖动心电图，或点击下方的时相名称即可定格。左右方向键每次移动 10 ms。选中三维画布时，方向键改为旋转。暂停时仍可调整视角和图层。</p>
- <h3>导联与心率</h3>
- <p>拖动上方滑杆或点加减号可改变模拟心率。下方的播放倍率只改变观察速度。切换心率会保留当前心动时相，更新每拍时长和波形。</p>
- <p>3×4 的四列共用同一时间段。点击导联名称选中，双击或双点波形放大，再双击返回。12 行视图可纵向比较。右上角的展开键可单独查看心电图，按 Esc 返回。</p>
- <p>固定模式显示完整波形。扫描模式加亮已扫过的部分。滚动模式将波形向左移动，暂停后可在当前窗口中定位。切换单拍、2.5 秒、5 秒或 10 秒可调整显示范围。</p>
- <p>点击 P、QRS、T 或模型上的房室标注可以跳到对应电活动。标注跳转到示例时刻，选中导联的实际极值可能在其他时刻。将鼠标移到曲线上可读时间和电压。点击测量后，在一条导联上拖出区间或依次点两次，读取时间差和电压差的绝对值。按 Esc 或再次点击测量退出。</p>
- <p>电压单位为 mV。蓝色虚线表示所选导联上叠加的相对左室容积，使用独立的归一化刻度。图形随窗口自适应，不能用实体尺量取毫米数。</p>
- <h3>颜色与图层</h3>
- <ul><li>蓝色表示右心与肺动脉血流，粉红表示左心与主动脉血流。心脏表面的红色分支是冠状动脉。</li><li>金色光点标记窦房结和房室结。虚线示意心房内的传播，实线示意希氏束、左右束支及末梢分支。心肌泛金表示去极化，淡紫表示心室复极。</li><li>关闭心肌收缩可固定心脏外形，单独观察电活动、瓣膜和血流。关闭心肌与心腔可查看内层结构。标注随视角移动。</li></ul>
- <h3>模型与边界</h3>
- <p>两侧均为窦性心律，演示正常传导和典型成人完全性右束支传导阻滞。默认 75 次/分，可调范围为每分钟 60–100 次。12 导联来自参数化合成波形，肢体导联按电压关系推导。没有使用患者记录或三维躯干电场求解。相对左室容积、心肌形变、传导路径、瓣叶及流线均为教学示意。阻滞侧的右室机械延迟单独假设为 30 ms，粒子只显示跨瓣血流。未经临床验证，不能用于诊断。</p>
- <p>右束支阻滞的波形特征参考 <a href="https://www.msdmanuals.com/professional/cardiovascular-disorders/specific-cardiac-arrhythmias/bundle-branch-block-and-fascicular-block" target="_blank" rel="noopener">MSD 手册专业版</a>，传导示意参考<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8142372/" target="_blank" rel="noopener">右束支阻滞综述</a>。</p>
- <p>波形参考 <a href="https://ecg.utah.edu/lesson/3" target="_blank" rel="noopener">犹他大学心电图教程</a>。时序参考 <a href="https://cvphysiology.com/heart-disease/hd002b" target="_blank" rel="noopener">等容收缩</a>、<a href="https://cvphysiology.com/heart-disease/hd002c" target="_blank" rel="noopener">快速射血</a>及 <a href="https://openstax.org/books/anatomy-and-physiology/pages/19-3-cardiac-cycle" target="_blank" rel="noopener">OpenStax 心动周期</a>。</p>
- <details><summary>模型来源与开源许可</summary><p>BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International</p><p><a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html" target="_blank" rel="noopener">BodyParts3D 4.0</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>。本作品对原始网格进行了选取、焊接、平滑、裁切、重新着色和动态形变，按原网格截面重建了连续主动脉，另行构建了瓣膜、传导与血流示意。</p><p>Three.js 0.187.0</p><pre><!--LICENSE--></pre></details>
-</dialog>
-<script>
-setTimeout(()=>{const l=document.getElementById('loading');if(!l.hidden&&l.textContent.includes('载入'))l.textContent='三维场景未能启动。请用支持 WebGL 2 和模块导入映射的新版浏览器打开。'},12000)
-</script>
-<!--APP-->
-</body>
+    <dialog id="guide">
+      <div class="row">
+        <h2>HeartScope 使用说明</h2>
+        <button id="close" class="ic" title="关闭" data-icon="close"></button>
+      </div>
+      <h3>先看这 55 ms</h3>
+      <p>
+        两颗心脏共用心率、时间轴和视角。默认暂停在 QRS 起点后 105 ms。此时正常侧 QRS
+        已结束，阻滞侧的右室还在激动。红叉标出右束支传导中断的位置，金色光点示意激动从左侧经室间隔传向右室。
+      </p>
+      <p>
+        点击「分步回放」从 QRS 起点慢放。观察 V1 的第二个向上波峰 R′，再看同一时段 I 和 V6 向下的宽
+        S 波。点击两条 QRS 时限条可分别定格在两组 QRS 的终点。本例的 85 ms、140 ms 和两者相差的 55
+        ms 都是示例参数。
+      </p>
+      <p>
+        「重点导联」和「单导联」将两组波形上下排列，3×4 和 12
+        行视图把它们叠加在同一刻度上。对照时，测量工具显示同一时间段内两组各自的电压变化。
+      </p>
+      <h3>旋转与定位</h3>
+      <p>
+        拖动旋转，滚轮或双指捏合缩放。按住 Shift
+        拖动、右键拖动或双指同向移动可平移。双击模型恢复四腔视角。
+      </p>
+      <p>
+        空格播放或暂停。拖动心电图，或点击下方的时相名称即可定格。左右方向键每次移动 10
+        ms。选中三维画布时，方向键改为旋转。暂停时仍可调整视角和图层。
+      </p>
+      <h3>导联与心率</h3>
+      <p>
+        拖动上方滑杆或点加减号可改变模拟心率。下方的播放倍率只改变观察速度。切换心率会保留当前心动时相，更新每拍时长和波形。
+      </p>
+      <p>
+        3×4 的四列共用同一时间段。点击导联名称选中，双击或双点波形放大，再双击返回。12
+        行视图可纵向比较。右上角的展开键可单独查看心电图，按 Esc 返回。
+      </p>
+      <p>
+        固定模式显示完整波形。扫描模式加亮已扫过的部分。滚动模式将波形向左移动，暂停后可在当前窗口中定位。切换单拍、2.5
+        秒、5 秒或 10 秒可调整显示范围。
+      </p>
+      <p>
+        点击 P、QRS、T
+        或模型上的房室标注可以跳到对应电活动。标注跳转到示例时刻，选中导联的实际极值可能在其他时刻。将鼠标移到曲线上可读时间和电压。点击测量后，在一条导联上拖出区间或依次点两次，读取时间差和电压差的绝对值。按
+        Esc 或再次点击测量退出。
+      </p>
+      <p>
+        电压单位为
+        mV。蓝色虚线表示所选导联上叠加的相对左室容积，使用独立的归一化刻度。图形随窗口自适应，不能用实体尺量取毫米数。
+      </p>
+      <h3>颜色与图层</h3>
+      <ul>
+        <li>蓝色表示右心与肺动脉血流，粉红表示左心与主动脉血流。心脏表面的红色分支是冠状动脉。</li>
+        <li>
+          金色光点标记窦房结和房室结。虚线示意心房内的传播，实线示意希氏束、左右束支及末梢分支。心肌泛金表示去极化，淡紫表示心室复极。
+        </li>
+        <li>
+          关闭心肌收缩可固定心脏外形，单独观察电活动、瓣膜和血流。关闭心肌与心腔可查看内层结构。标注随视角移动。
+        </li>
+      </ul>
+      <h3>模型与边界</h3>
+      <p>
+        两侧均为窦性心律，演示正常传导和典型成人完全性右束支传导阻滞。默认 75
+        次/分，可调范围为每分钟 60–100 次。12
+        导联来自参数化合成波形，肢体导联按电压关系推导。没有使用患者记录或三维躯干电场求解。相对左室容积、心肌形变、传导路径、瓣叶及流线均为教学示意。阻滞侧的右室机械延迟单独假设为
+        30 ms，粒子只显示跨瓣血流。未经临床验证，不能用于诊断。
+      </p>
+      <p>
+        右束支阻滞的波形特征参考
+        <a
+          href="https://www.msdmanuals.com/professional/cardiovascular-disorders/specific-cardiac-arrhythmias/bundle-branch-block-and-fascicular-block"
+          target="_blank"
+          rel="noopener"
+          >MSD 手册专业版</a
+        >，传导示意参考<a
+          href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8142372/"
+          target="_blank"
+          rel="noopener"
+          >右束支阻滞综述</a
+        >。
+      </p>
+      <p>
+        波形参考
+        <a href="https://ecg.utah.edu/lesson/3" target="_blank" rel="noopener">犹他大学心电图教程</a
+        >。时序参考
+        <a href="https://cvphysiology.com/heart-disease/hd002b" target="_blank" rel="noopener"
+          >等容收缩</a
+        >、<a href="https://cvphysiology.com/heart-disease/hd002c" target="_blank" rel="noopener"
+          >快速射血</a
+        >及
+        <a
+          href="https://openstax.org/books/anatomy-and-physiology/pages/19-3-cardiac-cycle"
+          target="_blank"
+          rel="noopener"
+          >OpenStax 心动周期</a
+        >。
+      </p>
+      <details>
+        <summary>模型来源与开源许可</summary>
+        <p>
+          BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0
+          International
+        </p>
+        <p>
+          <a
+            href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html"
+            target="_blank"
+            rel="noopener"
+            >BodyParts3D 4.0</a
+          >
+          ·
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener"
+            >CC BY 4.0</a
+          >。本作品对原始网格进行了选取、焊接、平滑、裁切、重新着色和动态形变，按原网格截面重建了连续主动脉，另行构建了瓣膜、传导与血流示意。
+        </p>
+        <p>Three.js {{THREE}}</p>
+        <pre><!--LICENSE--></pre>
+      </details>
+    </dialog>
+    <script>
+      setTimeout(() => {
+        const l = document.getElementById('loading')
+        if (!l.hidden && l.textContent.includes('载入'))
+          l.textContent = '三维场景未能启动。请用支持 WebGL 2 的新版浏览器打开。'
+      }, 12000)
+    </script>
+    <!--APP-->
+  </body>
 </html>
