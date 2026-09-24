@@ -88,7 +88,7 @@ $('full').onclick=async()=>{
   catch{$('full').hidden=true}
 }
 document.onfullscreenchange=()=>document.fullscreenElement?setIcon($('full'),'collapse','退出全屏'):setIcon($('full'),'expand','全屏')
-let t=265,playing=false,speed=.1,then=null,request=0,clock=rhythm(75)
+let refresh=true,t=265,playing=false,speed=.1,then=null,request=0,clock=rhythm(75)
 let scene='compare',tour=null
 function setBPM(value){
   if(tour!==null)play(false)
@@ -119,11 +119,13 @@ const trace=timeline({
   seek,jump,change:invalidate,isPlaying:()=>playing,pause:()=>play(false),closePanel:()=>drawer(false),
   focusIcon:on=>setIcon($('focus'),on?'collapse':'expand',on?'返回心脏与心电图':'展开心电图')
 })
-function invalidate(){
+function invalidate(repaint=true){
+  if(repaint)refresh=true
   if(!request&&!document.hidden)request=requestAnimationFrame(frame)
 }
 function frame(now){
   request=0
+  const previousTime=t
   if(playing&&then!=null){
     const delta=Math.max(0,now-then)
     if(tour===null)t+=delta*speed
@@ -135,6 +137,11 @@ function frame(now){
     }
   }
   then=now
+  if(tour!==null&&!refresh&&t===previousTime){
+    invalidate(false)
+    return
+  }
+  refresh=false
   const s=clock.state(wrap(t,clock.rr))
   const delayed=scene==='normal'?null:withRightDelay(s,clock)
   if(!$('app').classList.contains('focused')){
@@ -164,7 +171,7 @@ function frame(now){
     }
   }
   trace.draw(delayed??s,t,clock,playing)
-  if(playing)invalidate()
+  if(playing)invalidate(false)
 }
 function play(p){
   if(tour!==null){
@@ -248,8 +255,7 @@ function setScene(next){
 const findings=Array.from(document.querySelectorAll('#lesson [data-ref]'))
 for(const button of findings)button.onclick=()=>{
   if(button.dataset.channel){
-    trace.setLayout('key')
-    trace.choose(Number(button.dataset.channel))
+    trace.showKey(Number(button.dataset.channel))
   }
   jump(Number(button.dataset.ref))
 }
@@ -259,8 +265,7 @@ function replayLabel(active){
 }
 $('replay').onclick=()=>{
   if(tour!==null){play(false);return}
-  trace.setLayout('key')
-  trace.choose(6)
+  trace.showKey(6)
   setRate(rates[0])
   jump(160)
   play(true)
@@ -287,6 +292,5 @@ document.querySelectorAll('button[data-scene]').forEach(b=>b.onclick=()=>setScen
 syncLayers()
 setBPM(75)
 setScene('compare')
-trace.choose(6)
-trace.setLayout('key')
+trace.showKey(6)
 play(false)

@@ -88,6 +88,13 @@ export function timeline(api){
     api.closePanel()
     windowChanged()
   }
+  function showKey(i){
+    setLayout('key')
+    choose(i)
+    $('mode').value=mode='fixed'
+    $('windowSize').value='beat'
+    windowChanged()
+  }
   function focus(on){
     focused=on
     $('app').classList.toggle('focused',on)
@@ -162,7 +169,7 @@ export function timeline(api){
   function grid(box,step,vertical){
     const {x,y,w:bw,h:bh,mid,lead,cw,x0,end}=box,active=lead===selected
     if(active){
-      bg.fillStyle='#12354183';bg.fillRect(x0,y,cw,bh)
+      bg.fillStyle=box.blocked?'#47352756':'#12354183';bg.fillRect(x0,y,cw,bh)
       bg.fillStyle=ink(box);bg.fillRect(x0,y+bh*.19,2.4,bh*.62)
     }
     bg.lineWidth=.7;bg.strokeStyle='#233950'
@@ -196,6 +203,10 @@ export function timeline(api){
       bg.fillText(LEADS[lead],x0+(x-x0)*.5,mid-3)
       bg.font='500 '+(cw<275?10:11)+'px '+font
       bg.fillText(box.blocked?'阻滞':'正常',x0+(x-x0)*.5,mid+12)
+      if(layout==='single'&&cw>450&&bh>110){
+        bg.fillStyle='#9fb6ce';bg.font='11px '+font;bg.textAlign='right'
+        for(let v of [-1,1])bg.fillText((v>0?'+':'')+v+' mV',x-7,voltageY(box,v)+3)
+      }
     }else if(layout==='single'&&cw>450){
       bg.textAlign='left';bg.fillText(LEADS[lead],x0+10,y+18)
       bg.fillStyle='#90aac3';bg.font='11px '+font
@@ -407,7 +418,7 @@ export function timeline(api){
     }
   }
   for(const evt of ['pointerup','pointercancel','lostpointercapture'])plot.addEventListener(evt,release)
-  return {draw,setScene,setLayout,choose,closeMeasure:()=>{if(measure)measuring(false)},resetCursor(){
+  return {draw,setScene,showKey,closeMeasure:()=>{if(measure)measuring(false)},resetCursor(){
     if(measure)measuring(false)
     if(mode==='scroll')hold=null
   },escape(){
