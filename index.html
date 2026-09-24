@@ -391,7 +391,7 @@ select:focus-visible{outline:2px solid var(--mint)}
  <nav id="view" aria-label="视角"><button data-view="0" aria-pressed="true">四腔视角</button><button data-view="1" aria-pressed="false">前面观</button><button data-view="2" aria-pressed="false">后面观</button></nav>
  <button id="labels" data-icon="tag" aria-pressed="true" title="显示或隐藏解剖标注">标注</button>
  <div id="hint" class="hint"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg><span id="gestures">点击标注定位　拖动旋转　滚轮缩放</span></div>
- <button id="miniPhase"><span>心室射血</span><b>瓣膜状态</b></button>
+ <button id="miniPhase"><span id="miniPhaseText">心室射血</span><b>瓣膜状态</b></button>
  <div class="zoom"><button id="minus" class="ic" data-icon="minus" title="缩小"></button><span id="scale">100%</span><button id="plus" class="ic" data-icon="plus" title="放大"></button><i class="divider"></i><button id="home" class="ic" data-icon="center" title="重置视角"></button></div>
  <div id="linked"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7m2.2 5.8a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>视角联动</div>
  <div id="empty" hidden>当前没有可见的结构 <button id="showAll">恢复图层</button></div>
@@ -411,7 +411,7 @@ select:focus-visible{outline:2px solid var(--mint)}
   </div>
   <div class="points">
    <div class="row"><h3>关键波形</h3>
-    <button id="replay" title="以 0.1 倍速播放，停留在关键时刻"><svg viewBox="0 0 24 24"><path d="M8 5v14l12-7z"/></svg><span>分步回放</span></button>
+    <button id="replay" title="以 0.1 倍速播放，停留在关键时刻"><svg viewBox="0 0 24 24"><path d="M8 5v14l12-7z"/></svg><span id="replayText">分步回放</span></button>
    </div>
    <div class="findings">
     <button data-ref="265" data-channel="6"><svg viewBox="0 0 42 22"><path d="M1 13h6l3-4 4 11 7-18 5 11 5 2 6-2h4"/></svg><span>V1</span><strong>末段 R′ 波</strong></button>
@@ -474,7 +474,7 @@ select:focus-visible{outline:2px solid var(--mint)}
      <button data-wave="265" title="V1 或 V2 的末段 R′ 峰">R′</button>
      <button data-wave="412" title="T 波，心室复极">T 波</button>
     </div>
-    <div id="measurement" hidden><span></span><button id="clear" title="清除测量" data-icon="close"></button></div>
+    <div id="measurement" hidden><span id="measurementText"></span><button id="clear" title="清除测量" data-icon="close"></button></div>
     <span id="bandKey">多出的 55 ms</span>
     <span id="tip">双击波形放大</span>
   </div>
