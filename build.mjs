@@ -5,7 +5,7 @@ const read=p=>fs.readFileSync(p,'utf8')
 const lib='node_modules/three/'
 const moduleURL=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64')
 const imports={'three/core':moduleURL(read(lib+'build/three.core.js')),three:moduleURL(read(lib+'build/three.module.js').replaceAll('./three.core.js','three/core'))}
-for(const module of ['cycle','leads','rhythm','signal','flow','electric','anatomy','view','timeline'])if(fs.existsSync(module+'.mjs'))imports['@heart/'+module]=moduleURL(read(module+'.mjs').replace(/from (['"])\.\/([a-z-]+)\.mjs\1/g,"from '@heart/$2'"))
+for(const module of ['cycle','leads','rhythm','signal','comparison','flow','electric','anatomy','view','timeline'])if(fs.existsSync(module+'.mjs'))imports['@heart/'+module]=moduleURL(read(module+'.mjs').replace(/from (['"])\.\/([a-z-]+)\.mjs\1/g,"from '@heart/$2'"))
 const model=read('heart.json')
 const template=read('index.html').replace('<!--LICENSE-->',()=>read(lib+'LICENSE'))
 const app=read('app.mjs')
