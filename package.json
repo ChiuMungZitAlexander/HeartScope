@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "bun scripts/dev.ts",
     "build": "bun scripts/build.ts",
-    "mesh": "bun prepare.mjs",
+    "mesh": "bun scripts/prepare.ts",
+    "mesh:check": "bun scripts/prepare.ts --check",
     "typecheck": "bun --bun tsc -p tsconfig.json && bun --bun tsc -p tsconfig.tools.json",
     "test": "bun test",
     "format": "bun fmt src scripts tests index.html package.json tsconfig*.json",
