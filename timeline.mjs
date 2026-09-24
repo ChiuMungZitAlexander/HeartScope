@@ -1,6 +1,7 @@
 import {phases} from './cycle.mjs'
-import {LEADS} from './leads.mjs'
-import {signals,layoutBoxes,wrap,sampleAt} from './signal.mjs'
+import {LEADS,QRS_START,NORMAL_END,RBBB_END} from './leads.mjs'
+import {traceBoxes,feature,keyLeads,focusLead} from './comparison.mjs'
+import {signals,wrap,sampleAt} from './signal.mjs'
 
 const $=id=>document.getElementById(id)
 const clamp=(x,min,max)=>Math.min(max,Math.max(min,x))
@@ -26,11 +27,25 @@ export function timeline(api){
     return b
   })
   const tooltip=$('tooltip'),badge=$('measurement')
-  let clock,data,mode='fixed',layout='grid',previous='grid',selected=1,vol=false,focused=false
+  let clock,normal,blocked,scene='normal',mode='fixed',layout='grid',previous='grid',selected=1,vol=false,focused=false
   let boxes=[],w=0,h=0,dpr=1,span=800,start=0,hold=null,lastPhase=-1,dirty=true
   let measure=false,caliper=null,drag=null,tap=null
-  const remembered={grid:'beat',list:'2500',single:'beat'}
+  const remembered={key:'beat',grid:'beat',list:'2500',single:'beat'}
   for(const [i,name] of LEADS.entries())$('lead').add(new Option(name,i))
+  const comparing=()=>scene==='compare'
+  const series=box=>box.blocked?blocked:normal
+  const ink=box=>box.blocked?'#ffb370':'#6de9d6'
+  function reading(lead,time,digits=2){
+    const n=format(normal.read(lead,time),digits),r=format(blocked.read(lead,time),digits)
+    return (comparing()?'正常 '+n+'　阻滞 '+r:scene==='rbbb'?r:n)+' mV'
+  }
+  function setScene(next){
+    if(scene===next)return
+    scene=next
+    measuring(false)
+    drag=null;tap=null;hold=null;lastPhase=-1
+    redraw()
+  }
   function clearMeasure(){
     caliper=null
     badge.hidden=!measure
@@ -46,6 +61,7 @@ export function timeline(api){
   }
   function choose(i){
     selected=Number(i)
+    if(layout==='key'&&!keyLeads.includes(selected))setLayout('single')
     $('lead').value=String(selected)
     dirty=true
     if(caliper&&caliper.lead!==selected)clearMeasure()
@@ -64,6 +80,7 @@ export function timeline(api){
     if(next===layout&&boxes.length)return
     if(next==='single')previous=layout
     layout=next
+    if(next==='key')choose(focusLead(selected))
     $('app').dataset.layout=layout
     layoutButtons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.layout===layout))
     $('windowSize').value=remembered[layout]
@@ -78,7 +95,10 @@ export function timeline(api){
     api.focusIcon(on);api.closePanel();redraw()
   }
   layoutButtons.forEach(b=>b.onclick=()=>setLayout(b.dataset.layout))
-  waveButtons.forEach(b=>b.onclick=()=>jump(Number(b.dataset.wave)))
+  waveButtons.forEach(b=>b.onclick=()=>{
+    if(b.dataset.wave==='265'&&![6,7].includes(selected))choose(6)
+    jump(Number(b.dataset.wave))
+  })
   $('focus').onclick=()=>focus(!focused)
   $('mode').onchange=e=>{mode=e.target.value;windowChanged()}
   $('windowSize').onchange=windowChanged
@@ -89,7 +109,7 @@ export function timeline(api){
   $('clear').onclick=()=>{if(caliper){clearMeasure();change()}else measuring(false)}
   choose(selected);setLayout('grid')
   function resetClock(newClock){
-    clock=newClock;data=signals(clock)
+    clock=newClock;normal=signals(clock);blocked=signals(clock,true)
     for(let i=0;i<stops.length;i++)stops[i].title=phases[i][1]+' · '+Math.round(clock.fromRef(phases[i][3]))+' ms'
     $('rr').textContent=String(Math.round(clock.rr))
     plot.setAttribute('aria-valuemax',Math.round(clock.rr))
@@ -111,14 +131,21 @@ export function timeline(api){
       $(id).classList.toggle('open',open)
       text(id,open?'开放':'关闭')
     }
-    for(const [i,b] of waveButtons.entries())b.classList.toggle('active',[s.t<104,s.t>=160&&s.t<245,s.t>=272&&s.t<512][i])
-    const cue=s.t<104?'P 波　心房去极化':s.t<160?'PR 段　房室传导':s.t<245?'QRS　心室去极化':s.t<272?'ST 段':s.t<512?'T 波　心室复极':'TP 段　舒张间期'
+    const stop=scene==='normal'?NORMAL_END:RBBB_END
+    const startT=scene==='normal'?272:339
+    for(const b of waveButtons){
+      const active=({'49':s.t<104,'193':s.t>=QRS_START&&s.t<stop,
+        '265':s.t>=NORMAL_END&&s.t<RBBB_END,'412':s.t>=startT&&s.t<512})[b.dataset.wave]
+      b.classList.toggle('active',active)
+    }
+    const cue=s.t<104?'P 波　心房去极化':s.t<QRS_START?'PR 段　房室传导':s.t<stop?
+      (s.t>=NORMAL_END?'QRS 末段　右室延迟激动':'QRS　心室去极化'):s.t<startT?'ST 段':s.t<512?'T 波　心室复极':'TP 段　舒张间期'
     text('electrical',cue)
     const ms=Math.round(wrap(time,clock.rr))
     text('ms',String(ms));text('elapsed',ms+' ms')
-    text('voltage',format(data.read(selected,time))+' mV')
+    text('voltage',reading(selected,time))
     plot.setAttribute('aria-valuenow',ms)
-    plot.setAttribute('aria-valuetext',LEADS[selected]+' 导联，'+ms+' 毫秒，'+phases[s.phase][1])
+    plot.setAttribute('aria-valuetext',LEADS[selected]+' 导联，'+ms+' 毫秒，'+reading(selected,time)+'，'+phases[s.phase][1])
   }
   const voltageY=(box,v)=>box.mid-v*box.h*.335
   const xAt=(box,t)=>box.x+(t-start)*box.w/span
@@ -134,7 +161,7 @@ export function timeline(api){
     const {x,y,w:bw,h:bh,mid,lead,cw,x0,end}=box,active=lead===selected
     if(active){
       bg.fillStyle='#12354183';bg.fillRect(x0,y,cw,bh)
-      bg.fillStyle='#58e1cb';bg.fillRect(x0,y+bh*.19,2.4,bh*.62)
+      bg.fillStyle=ink(box);bg.fillRect(x0,y+bh*.19,2.4,bh*.62)
     }
     bg.lineWidth=.7;bg.strokeStyle='#233950'
     line(bg,x0,y+.5,x0+cw,y+.5)
@@ -160,9 +187,14 @@ export function timeline(api){
     }
     const small=cw<160||bh<36
     const fs=small?10:cw<250?12:14
-    bg.fillStyle=active?'#84ffe5':'#c5d8ec'
+    bg.fillStyle=box.stacked||scene==='rbbb'?ink(box):active?'#84ffe5':'#c5d8ec'
     bg.textAlign='center';bg.font='600 '+fs+'px '+font
-    if(layout==='single'&&cw>450){
+    if(box.stacked&&bh>44&&cw>170){
+      bg.font='600 '+(cw<275?12:15)+'px '+font
+      bg.fillText(LEADS[lead],x0+(x-x0)*.5,mid-3)
+      bg.font='500 '+(cw<275?10:11)+'px '+font
+      bg.fillText(box.blocked?'阻滞':'正常',x0+(x-x0)*.5,mid+12)
+    }else if(layout==='single'&&cw>450){
       bg.textAlign='left';bg.fillText(LEADS[lead],x0+10,y+18)
       bg.fillStyle='#90aac3';bg.font='11px '+font
       bg.textAlign='right'
@@ -170,12 +202,13 @@ export function timeline(api){
     }else bg.fillText(LEADS[lead],x0+(x-x0)*.5,mid+fs*.26)
   }
   function wave(box,channel){
-    const volume=channel===12,active=box.lead===selected
+    const volume=channel===12,active=box.lead===selected,data=series(box)
     const {x,w:bw,h:bh,y,end}=box
     bg.lineWidth=volume?1.35:layout==='single'?2.1:bh<42?1.28:active?1.95:1.6
-    bg.strokeStyle=volume?'#89b4ff':active?'#83ffe1':'#66d8cb'
+    bg.strokeStyle=volume?'#89b4ff':box.blocked?'#ffb370':active?'#83ffe1':'#66d8cb'
     bg.lineJoin=bg.lineCap='round'
     if(volume)bg.setLineDash([5,3])
+    if(box.overlay)bg.setLineDash([5,2.4])
     bg.beginPath()
     const baseline=volume?y+bh*.82:box.mid
     const gain=volume?bh*.61:bh*.335
@@ -188,9 +221,44 @@ export function timeline(api){
     for(;n<stop;n++)bg.lineTo(x+(n-frac)*factor,baseline-gain*a[n%data.count])
     bg.lineTo(end,baseline-gain*data.read(channel,start+span))
     bg.stroke()
-    if(volume)bg.setLineDash([])
+    if(volume||box.overlay)bg.setLineDash([])
+  }
+  function terminalBand(box){
+    if(scene==='normal')return
+    const a=clock.fromRef(NORMAL_END),b=clock.fromRef(RBBB_END)
+    const {rr}=clock
+    for(let origin=start-wrap(start,rr);origin<start+span;origin+=rr){
+      const x=clamp(xAt(box,origin+a),box.x,box.end)
+      const end=clamp(xAt(box,origin+b),box.x,box.end)
+      if(end<=x)continue
+      bg.fillStyle='#f6ad5525'
+      bg.fillRect(x,box.y+1,end-x,box.h-1)
+      if(end-x<14)continue
+      bg.strokeStyle='#ffb37055'
+      bg.lineWidth=.85
+      for(const px of [x,end])line(bg,px,box.y+1,px,box.y+box.h)
+    }
+  }
+  function featureLabel(box){
+    if(!box.blocked||box.h<48||!['key','single'].includes(layout))return
+    const f=feature(box.lead)
+    if(!f||clock.rr*box.w/span<150)return
+    const [label,t]=f
+    const {rr}=clock
+    for(let origin=start-wrap(start,rr);origin<start+span;origin+=rr){
+      const m=origin+clock.fromRef(t)
+      const x=xAt(box,m)
+      if(x<box.x+2||x>box.end-52)continue
+      const ty=voltageY(box,blocked.read(box.lead,m))
+      const y=clamp(ty+(label==='R′'?-2:10),box.y+12,box.y+box.h-5)
+      bg.fillStyle='#ffc893';bg.font='600 12px '+font;bg.textAlign='left'
+      bg.fillText(label,x+19,y)
+      bg.strokeStyle='#ffb370bd';bg.lineWidth=1
+      line(bg,x+5,ty,x+16,y-3)
+    }
   }
   function landmarks(box){
+    const data=series(box)
     if(layout!=='single'||box.h<86)return
     const one=clock.rr*box.w/span
     if(one<99)return
@@ -202,44 +270,49 @@ export function timeline(api){
         if(x<box.x+10||x>box.end-14)continue
         bg.fillStyle='#bed0e5'
         const above=voltageY(box,Math.max(0,data.read(selected,t0+clock.fromRef(t))))
-        const top=label==='QRS'?box.y+14:Math.max(17,above-13)
-        const y=label==='QRS'&&above<25?box.y+box.h-8:top
+        const top=label==='QRS'?box.y+14:Math.max(box.y+17,above-13)
+        const y=label==='QRS'&&above<box.y+25?box.y+box.h-8:top
         bg.fillText(label,x,y)
       }
     }
   }
   function paint(){
-    boxes=layoutBoxes(layout,w,h,selected)
+    boxes=traceBoxes(layout,w,h,selected,scene)
     bg.clearRect(0,0,w,h)
     const major=[200,500,1000,2000,5000,10000].find(step=>boxes[0].w*step/span>=36)||10000
     const vertical=boxes[0].h<42?1:.5
-    text('layoutText',layout==='grid'?'模拟 · 四列同步':layout==='list'?'模拟 · 12 行同步':LEADS[selected]+' 模拟导联')
+    text('layoutText',comparing()?(boxes[0].stacked?'双行同步':'实线正常 · 虚线阻滞'):layout==='key'?'重点导联':layout==='grid'?'模拟 · 四列同步':layout==='list'?'模拟 · 12 行同步':LEADS[selected]+' 模拟导联')
     text('scaleText','大格 '+(major>=1000?major/1000+' s':major+' ms')+' × '+vertical+' mV')
     for(const b of boxes){
-      grid(b,major,vertical)
-      if(vol&&b.lead===selected)wave(b,12)
-      wave(b,b.lead);landmarks(b)
+      if(!b.overlay){
+        grid(b,major,vertical)
+        terminalBand(b)
+        if(vol&&b.lead===selected)wave(b,12)
+      }
+      wave(b,b.lead)
+      landmarks(b);featureLabel(b)
     }
     dirty=false
   }
   function overlay(box,time){
+    const data=series(box)
     const x=xAt(box,time),y=voltageY(box,data.read(box.lead,time))
     const active=box.lead===selected
-    if(mode==='sweep'&&!measure){
+    if(!box.overlay&&mode==='sweep'&&!measure){
       g.fillStyle='#071729c0';g.fillRect(x,box.y+1,box.end-x,box.h-1)
       g.fillStyle='#7fffe214';g.fillRect(Math.max(box.x,x-13),box.y+1,Math.min(13,x-box.x),box.h-1)
     }
     g.lineWidth=active?1.35:1
-    g.strokeStyle=active?'#b0ffed':'#86ded0aa'
-    line(g,x,box.y+1,x,box.y+box.h)
+    g.strokeStyle=box.blocked?'#ffb370cc':active?'#b0ffed':'#86ded0aa'
+    if(!box.overlay)line(g,x,box.y+1,x,box.y+box.h)
     const r=active?3.7:2.35
-    if(active)dot(g,x,y,8,'#6ff7d737')
-    dot(g,x,y,r+1,'#186d65');dot(g,x,y,r,active?'#f0ffff':'#a6f4e2')
-    if(vol&&active)dot(g,x,box.y+box.h*(.82-.61*data.read(12,time)),3,'#8fbaff')
+    if(active)dot(g,x,y,8,ink(box)+'37')
+    dot(g,x,y,r+1,'#0e2332');dot(g,x,y,r,active?'#f0ffff':ink(box))
+    if(vol&&active&&!box.overlay)dot(g,x,box.y+box.h*(.82-.61*data.read(12,time)),3,'#8fbaff')
     if(caliper&&caliper.lead===box.lead){
       const {a,b}=caliper
       const u=xAt(box,a),v=xAt(box,b??a)
-      g.fillStyle='#ffc04722';g.fillRect(Math.min(u,v),box.y,Math.abs(v-u),box.h)
+      g.fillStyle='#ffc04722';if(!box.overlay)g.fillRect(Math.min(u,v),box.y,Math.abs(v-u),box.h)
       g.strokeStyle='#ffd599';g.lineWidth=1.3
       for(const m of [a,b]){
         if(m==null)continue
@@ -274,8 +347,9 @@ export function timeline(api){
   function mark(ms){
     caliper.b=ms
     const {a,b}=caliper
-    const deltaV=Math.abs(data.read(selected,b)-data.read(selected,a))
-    badge.firstElementChild.textContent=LEADS[selected]+'   Δt '+Math.round(Math.abs(b-a))+' ms    ΔV '+format(deltaV,3)+' mV'
+    const diff=data=>format(Math.abs(data.read(selected,b)-data.read(selected,a)),3)
+    const values=comparing()?'正常 '+diff(normal)+'  阻滞 '+diff(blocked):diff(scene==='rbbb'?blocked:normal)
+    badge.firstElementChild.textContent=LEADS[selected]+'   Δt '+Math.round(Math.abs(b-a))+' ms    ΔV '+values+' mV'
     change()
   }
   plot.onpointerdown=e=>{
@@ -318,7 +392,7 @@ export function timeline(api){
       tooltip.hidden=true;return
     }
     const t=sampleAt(b,x,start,span)
-    tooltip.textContent=LEADS[b.lead]+'   '+Math.round(wrap(t,clock.rr))+' ms   '+format(data.read(b.lead,t),3)+' mV'
+    tooltip.textContent=LEADS[b.lead]+'   '+Math.round(wrap(t,clock.rr))+' ms   '+reading(b.lead,t,3)
     tooltip.hidden=false
     tooltip.style.left=clamp(x+13,0,w-tooltip.offsetWidth)+'px'
     tooltip.style.top=(y>42?y-37:y+13)+'px'
@@ -331,7 +405,7 @@ export function timeline(api){
     }
   }
   for(const evt of ['pointerup','pointercancel','lostpointercapture'])plot.addEventListener(evt,release)
-  return {draw,closeMeasure:()=>{if(measure)measuring(false)},resetCursor(){
+  return {draw,setScene,setLayout,choose,closeMeasure:()=>{if(measure)measuring(false)},resetCursor(){
     if(measure)measuring(false)
     if(mode==='scroll')hold=null
   },escape(){
