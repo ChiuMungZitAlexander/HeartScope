@@ -45,9 +45,9 @@ export function makeElectric(
   THREE: Drawing,
   root: Object3D,
   point: Point,
-  condition: Condition | boolean = 'normal',
+  condition: Condition = 'normal',
 ) {
-  const rightBlocked = condition === 'rbbb' || condition === true
+  const rightBlocked = condition === 'rbbb'
   const leftBlocked = condition === 'lbbb'
   const blockSite: readonly [number, number, number] | null = rightBlocked
     ? BLOCK_SITE

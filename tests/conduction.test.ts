@@ -8,7 +8,8 @@ import { assertShaderMesh } from './three.ts'
 
 // Keep coordinates in the original model frame to inspect the path landmarks.
 const point = (x: number, y: number, z: number) => new T.Vector3(x, y, z)
-const layer = (blocked: boolean) => makeElectric(T, new T.Group(), point, blocked)
+const layer = (blocked: boolean) =>
+  makeElectric(T, new T.Group(), point, blocked ? 'rbbb' : 'normal')
 
 function fibers(scene: ReturnType<typeof layer>) {
   const mesh = scene.electric.children.find(
