@@ -216,6 +216,8 @@ export function sideDetail(s: BeatState, condition: Example): Explanation | null
   return null
 }
 
+export const REPLAY_SPEED = 0.1
+
 // Stops use wall time so a dropped frame cannot skip a landmark.
 export function replayAt(elapsed: number, clock: Conduction) {
   let at = clock.start
@@ -236,8 +238,8 @@ export function replayAt(elapsed: number, clock: Conduction) {
           [ms(BUNDLE_END), 1100],
         ]
   for (const [next, pause] of [...stops, [ms(412), 0]]) {
-    const travel = (next - at) * 10
-    if (elapsed < travel) return { time: at + elapsed / 10, done: false }
+    const travel = (next - at) / REPLAY_SPEED
+    if (elapsed < travel) return { time: at + elapsed * REPLAY_SPEED, done: false }
     elapsed -= travel
     if (elapsed < pause) return { time: next, done: false }
     elapsed -= pause

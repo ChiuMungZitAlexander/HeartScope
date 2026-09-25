@@ -1,7 +1,7 @@
 import { anatomy } from './anatomy.ts'
 import { conduction, presets, type Example } from './conduction.ts'
 import { lessonPanel } from './lesson.ts'
-import { lesson, replayAt } from './comparison.ts'
+import { lesson, replayAt, REPLAY_SPEED } from './comparison.ts'
 import { rhythm } from './rhythm.ts'
 import { wrap } from './signal.ts'
 import { timeline } from './timeline.ts'
@@ -56,7 +56,7 @@ let clock = conduction(rhythm(), 'rbbb')
 let refresh = true,
   t = lesson(clock).primary[3],
   playing = false,
-  speed = 0.1,
+  speed = REPLAY_SPEED,
   then: number | null = null,
   request = 0
 let scene: Scene = 'compare',
@@ -194,14 +194,14 @@ $('play').onclick = () => play(!playing)
 $('prev').onclick = () => step(-10)
 $('next').onclick = () => step(10)
 const rates = [...document.querySelectorAll<HTMLButtonElement>('#speeds button')]
-function setRate(b: HTMLButtonElement) {
+function setRate(rate: number) {
   if (tour !== null) play(false)
-  speed = parseFloat(b.textContent)
-  rates.forEach((el) => el.setAttribute('aria-pressed', String(el === b)))
+  speed = rate
+  rates.forEach((el) => el.setAttribute('aria-pressed', String(Number(el.value) === speed)))
   then = null
 }
-rates.forEach((b) => (b.onclick = () => setRate(b)))
-setRate(rates[0])
+rates.forEach((b) => (b.onclick = () => setRate(Number(b.value))))
+setRate(REPLAY_SPEED)
 let tabNavigation = false
 document.addEventListener('pointerdown', () => (tabNavigation = false))
 document.addEventListener('keydown', (e) => {
@@ -309,7 +309,7 @@ $('replay').onclick = () => {
     return
   }
   trace.showKey(lesson(clock).primary[0])
-  setRate(rates[0])
+  setRate(REPLAY_SPEED)
   seek(clock.start)
   play(true)
   tour = 0

@@ -33,3 +33,14 @@ test('browser scripts are parseable and need no external modules or assets', () 
     }
   }
 })
+
+test('playback presets expose the four exact rates and their visible multipliers', () => {
+  const speeds = html.match(/<div id="speeds"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? ''
+  const buttons = [...speeds.matchAll(/<button value="([^"]+)">([^<]+)<\/button\s*>/g)]
+  expect(buttons.map(([, rate, label]) => [Number(rate), label])).toEqual([
+    [0.01, '0.01×'],
+    [0.1, '0.1×'],
+    [0.25, '0.25×'],
+    [1, '1×'],
+  ])
+})
