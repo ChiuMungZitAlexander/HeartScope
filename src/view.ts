@@ -331,6 +331,13 @@ export function annotate(
       }))
       .filter(({ pos: [x, y] }) => x > 4 && x < w - 4 && y > 14 && y < h - 14)
     items.sort((a, b) => a.pos[0] - b.pos[0])
+    // In the paired view give each side one node and one bundle. Otherwise
+    // both bundle leaders can run across the same ventricular wavefront.
+    if (paired && opts.electric && items.length === 4) {
+      const nodes = items.filter((p) => p.node)
+      const branches = items.filter((p) => !p.node)
+      items.splice(0, 4, nodes[0], branches[0], nodes[1], branches[1])
+    }
     for (const dir of [-1, 1]) {
       const list = items
         .filter((p, i) =>

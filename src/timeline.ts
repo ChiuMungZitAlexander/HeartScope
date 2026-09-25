@@ -106,10 +106,8 @@ export function timeline(api: TimelineControls) {
     return (comparing() ? '正常 ' + n + '　阻滞 ' + r : scene === 'blocked' ? r : n) + ' mV'
   }
   function setScene(next: Scene, model: Conduction) {
-    const changed = example !== model.condition
     scene = next
     example = model.condition
-    if (changed && layout === 'key') choose(leads()[0])
     $('keyLayout').title = leads()
       .map((i) => LEADS[i])
       .join('、')
@@ -123,11 +121,6 @@ export function timeline(api: TimelineControls) {
           : 'V1 的末段 R′ 峰'
     resetClock(model)
     measuring(false)
-    drag = null
-    tap = null
-    hold = null
-    lastPhase = -1
-    redraw()
   }
   function clearMeasure() {
     caliper = null
@@ -430,16 +423,19 @@ export function timeline(api: TimelineControls) {
     for (let origin = start - wrap(start, rr); origin < start + span; origin += rr) {
       const m = origin + clock.fromRef(t)
       const x = xAt(box, m)
-      if (x < box.x + 2 || x > box.end - 52) continue
+      // Point back toward the baseline before a deep QS. The rest of
+      // this complex and its time cursor occupy the space to the right.
+      const dir = label === 'QS' ? -1 : 1
+      if (x < box.x + (dir < 0 ? 40 : 2) || x > box.end - (dir < 0 ? 2 : 52)) continue
       const ty = voltageY(box, blocked.read(box.lead, m))
       const y = clamp(ty + (ty < box.mid ? -2 : 10), box.y + 12, box.y + box.h - 5)
       bg.fillStyle = '#ffc893'
       bg.font = '600 12px ' + font
-      bg.textAlign = 'left'
-      bg.fillText(label, x + 19, y)
+      bg.textAlign = dir < 0 ? 'right' : 'left'
+      bg.fillText(label, x + 19 * dir, y)
       bg.strokeStyle = '#ffb370bd'
       bg.lineWidth = 1
-      line(bg, x + 5, ty, x + 16, y - 3)
+      line(bg, x + 5 * dir, ty, x + 16 * dir, y - 3)
     }
   }
   function landmarks(box: TraceBox) {

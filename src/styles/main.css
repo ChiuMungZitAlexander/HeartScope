@@ -1540,11 +1540,13 @@ select:focus-visible {
   }
   #stops {
     grid-column: 1/-1;
-    gap: 4px;
+    gap: clamp(2px, 1vw, 4px);
   }
   #stops button {
+    min-width: 0;
+    padding: 0;
     height: 26px;
-    font-size: 11px;
+    font-size: clamp(10px, 3vw, 11px);
   }
   #speeds {
     justify-self: center;
