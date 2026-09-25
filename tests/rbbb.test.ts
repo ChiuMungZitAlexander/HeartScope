@@ -1,11 +1,12 @@
 import { test } from 'bun:test'
 import assert from 'node:assert/strict'
 import { QRS_START, NORMAL_END, RBBB_END, R_PRIME, voltages } from '../src/leads.ts'
+import { conduction } from '../src/conduction.ts'
 import { rhythm } from '../src/rhythm.ts'
 import { signals } from '../src/signal.ts'
 import { near } from './near.ts'
 
-const blocked = (t: number) => voltages(t, true)
+const blocked = (t: number) => voltages(t, 'rbbb')
 
 test('RBBB keeps atrial activation, limb identities and beat continuity', () => {
   assert.throws(() => blocked(Infinity), TypeError)
@@ -77,7 +78,7 @@ test('Waveform cache and cursor agree across beats without shifting left ventric
   for (let bpm = 60; bpm <= 100; bpm++) {
     const clock = rhythm(bpm),
       standard = signals(clock),
-      altered = signals(clock, true)
+      altered = signals(conduction(clock, 'rbbb'))
     assert.equal(standard.rr, altered.rr)
     assert.deepEqual(standard.channels[12], altered.channels[12])
     for (let i = 0; i <= altered.count; i += 11) {

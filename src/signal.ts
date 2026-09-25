@@ -12,13 +12,13 @@ export const wrap = (value: number, period: number) => {
   if (Math.abs(m) < 1e-8 || period - Math.abs(m) < 1e-8) return 0
   return m < 0 ? m + period : m
 }
-export function signals(clock: Rhythm, blocked = false) {
+export function signals(clock: Rhythm) {
   const { rr, toRef } = clock
   const count = Math.ceil(rr)
   const channels = Array.from({ length: 13 }, () => new Float64Array(count + 1))
   for (let i = 0; i < count; i++) {
     const m = (i * rr) / count,
-      v = voltages(toRef(m), blocked)
+      v = voltages(toRef(m), clock.condition)
     for (let j = 0; j < LEADS.length; j++) channels[j][i] = v[j]
     channels[12][i] = clock.state(m).V
   }
@@ -31,7 +31,7 @@ export function signals(clock: Rhythm, blocked = false) {
     if (lead === 12) return clock.state(wrap(time, rr)).V
     if (instant !== time) {
       instant = time
-      vector = voltages(toRef(wrap(time, rr)), blocked)
+      vector = voltages(toRef(wrap(time, rr)), clock.condition)
     }
     return vector[lead]
   }

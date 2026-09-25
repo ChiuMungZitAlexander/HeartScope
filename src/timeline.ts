@@ -1,3 +1,4 @@
+import { conduction } from './conduction.ts'
 import { phases } from './cycle.ts'
 import { LEADS, QRS_START, NORMAL_END, RBBB_END } from './leads.ts'
 import { traceBoxes, feature, keyLeads, focusLead, sideDetail } from './comparison.ts'
@@ -210,7 +211,7 @@ export function timeline(api: TimelineControls) {
   function resetClock(newClock: Rhythm) {
     clock = newClock
     normal = signals(clock)
-    blocked = signals(clock, true)
+    blocked = signals(conduction(clock, 'rbbb'))
     for (let i = 0; i < stops.length; i++)
       stops[i].title = phases[i][1] + ' · ' + Math.round(clock.fromRef(phases[i][3])) + ' ms'
     $('rr').textContent = String(Math.round(clock.rr))
