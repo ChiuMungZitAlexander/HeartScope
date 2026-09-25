@@ -9,7 +9,7 @@
 #scenes button {
   height: 29px;
 }
-#scenes button[data-scene='rbbb'][aria-pressed='true'] {
+#scenes button[data-scene='blocked'][aria-pressed='true'] {
   color: var(--late);
   background: #3a2c26;
 }
@@ -58,8 +58,8 @@
 #bandKey {
   display: none;
 }
-#app[data-scene='normal'] :is(#blocked, #rightGates, [data-wave='265']),
-#app[data-scene='rbbb'] #standard {
+#app[data-scene='normal'] :is(#blocked, #rightGates, #featureKey),
+#app[data-scene='blocked'] #standard {
   display: none;
 }
 #app:not([data-scene='normal']) .gates {
@@ -72,10 +72,10 @@
 #app:not([data-scene='normal']) .gates {
   gap: 16px;
 }
-#app[data-scene='rbbb'] :is(#lead, #voltage) {
+#app[data-scene='blocked'] :is(#lead, #voltage) {
   color: var(--late);
 }
-#app[data-scene='rbbb'] #lead {
+#app[data-scene='blocked'] #lead {
   background: #2d2526;
   border-color: #544235;
 }
@@ -428,14 +428,14 @@
 #app[data-scene='compare'] .sideCaption {
   display: block;
 }
-#app[data-scene='rbbb'] #panel:not(.show) #layers {
+#app[data-scene='blocked'] #panel:not(.show) #layers {
   --row: clamp(25px,calc((100cqh - 260px) / 8),50px);
 }
 #app[data-scene='compare'][data-layout='list'] #hearts .pane {
   min-height: 0;
 }
 @media (max-height: 890px) and (min-width: 931px) {
-  #app[data-scene='rbbb'] #panel:not(.show) #layers {
+  #app[data-scene='blocked'] #panel:not(.show) #layers {
     --row: clamp(25px,calc((100cqh - 253px) / 5),47px);
   }
 }
@@ -584,9 +584,6 @@
 }
 .bars button u {
   background: currentColor;
-}
-.bars button:first-child u {
-  width: 60.7142857%;
 }
 .bars button.selected,
 .findings button.selected {
@@ -818,5 +815,240 @@
   #app[data-scene='compare']:not(.focused):not([data-layout='list']) {
     --deck: clamp(195px,29dvh,214px);
     grid-template-rows: var(--bar) minmax(230px, 1fr) auto var(--deck) var(--controls);
+  }
+}
+
+/* Match the experiment to the amber trace and keep rate controls in mint. */
+#experiment,
+#tuning,
+#tuning label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+#experiment .choice {
+  color: var(--late);
+}
+#example {
+  background: #2d2526;
+  border-color: #604433;
+  height: 34px;
+}
+#example:hover {
+  border-color: var(--amber);
+}
+#tuning label {
+  color: #c5d3df;
+  gap: 5px;
+  font-size: 12px;
+}
+#intervalValue {
+  color: var(--late);
+  min-width: 30px;
+  text-align: right;
+  font-size: 17px;
+  font-weight: 600;
+}
+#interval {
+  width: clamp(75px, 7vw, 144px);
+  margin: 0;
+  appearance: none;
+  height: 30px;
+  cursor: pointer;
+  background: transparent;
+}
+#interval::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 10px;
+  background: linear-gradient(to right, var(--amber) var(--fill), #424054 var(--fill));
+}
+#interval::-webkit-slider-thumb {
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  margin-top: -4.5px;
+  border-radius: 50%;
+  background: #ffd5ad;
+}
+#interval::-moz-range-progress {
+  background: var(--amber);
+}
+#interval::-moz-range-track {
+  background: #424054;
+}
+#interval::-moz-range-thumb {
+  border: none;
+  background: #ffd5ad;
+}
+#resetInterval {
+  width: 27px;
+  height: 30px;
+  color: var(--late);
+}
+#resetInterval svg {
+  width: 16px;
+  height: 16px;
+}
+#resetInterval:disabled {
+  color: #8097ad;
+  background: none;
+  cursor: default;
+}
+#app[data-scene='normal'] #tuning {
+  visibility: hidden;
+}
+@media (max-width: 1440px) {
+  .rhythm span,
+  .rhythm .led {
+    display: none;
+  }
+  header {
+    gap: 12px;
+  }
+}
+@media (max-width: 1240px) {
+  header {
+    gap: 9px;
+  }
+  header .divider,
+  .brand small {
+    display: none;
+  }
+  #rateBox,
+  #tuning,
+  #experiment {
+    gap: 6px;
+  }
+  #scenes button {
+    padding-inline: 8px;
+  }
+  #bpm {
+    width: 75px;
+  }
+}
+@media (min-width: 1001px) and (max-width: 1110px) {
+  .brand {
+    font-size: 18px;
+    gap: 6px;
+  }
+  .brand svg {
+    width: 27px;
+  }
+  #scenes button svg,
+  #full {
+    display: none;
+  }
+  #example {
+    font-size: 12px;
+  }
+  #rateBox,
+  #tuning {
+    gap: 4px;
+  }
+}
+@media (max-width: 1000px) {
+  :root {
+    --bar: 92px;
+  }
+  header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: 44px 42px;
+    align-content: center;
+    gap: 0 9px;
+  }
+  .rhythm {
+    display: none;
+  }
+  #rateBox {
+    justify-self: end;
+  }
+  #scenes {
+    grid-area: 2/1/3/2;
+    margin: 0;
+  }
+  #experiment {
+    grid-area: 2/2/3/4;
+    gap: 14px;
+  }
+  #tuning {
+    flex: 1;
+    gap: 10px;
+  }
+  #interval {
+    flex: 1;
+    min-width: 0;
+  }
+  #experiment .choice,
+  #example {
+    height: 31px;
+  }
+  #app[data-scene='normal'] #tuning {
+    visibility: hidden;
+  }
+  #scenes button {
+    height: 25px;
+    flex: 1;
+    font-size: 12px;
+  }
+  #bpm {
+    width: clamp(70px, 17vw, 170px);
+  }
+}
+@media (max-width: 600px) {
+  :root {
+    --bar: 124px;
+  }
+  header {
+    grid-template-rows: 42px 36px 38px;
+    gap: 0 5px;
+  }
+  #scenes {
+    grid-column: 1/-1;
+  }
+  #experiment {
+    grid-area: 3/1/4/-1;
+    gap: 10px;
+  }
+  #example {
+    font-size: 12px;
+  }
+  #tuning,
+  #rateBox {
+    gap: 3px;
+  }
+  #app[data-scene='normal'] #tuning {
+    display: none;
+  }
+  #app[data-scene='normal'] #experiment .choice,
+  #app[data-scene='normal'] #example {
+    width: 100%;
+  }
+  #intervalValue {
+    font-size: 15px;
+    min-width: 26px;
+  }
+  #app[data-scene='compare']:not(.focused):not([data-layout='list']) {
+    min-height: 873px;
+  }
+  #app[data-layout='list']:not(.focused) {
+    min-height: 900px;
+  }
+}
+@media (max-width: 370px) {
+  #tuning label {
+    gap: 3px;
+    font-size: 11px;
+  }
+  #example {
+    padding-left: 6px;
+  }
+  #experiment {
+    gap: 5px;
+  }
+  .findings button {
+    padding: 0 2px;
+    gap: 2px;
   }
 }

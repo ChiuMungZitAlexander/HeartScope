@@ -1,6 +1,7 @@
 import { anatomy } from './anatomy.ts'
-import { withRightDelay } from './cycle.ts'
-import { comparisonMoment, qrsTiming, replayAt } from './comparison.ts'
+import { conduction, presets, type Example } from './conduction.ts'
+import { lessonPanel } from './lesson.ts'
+import { lesson, replayAt } from './comparison.ts'
 import { rhythm } from './rhythm.ts'
 import { wrap } from './signal.ts'
 import { timeline } from './timeline.ts'
@@ -46,23 +47,29 @@ document.onfullscreenchange = () =>
   document.fullscreenElement
     ? setIcon($('full'), 'collapse', '退出全屏')
     : setIcon($('full'), 'expand', '全屏')
+const intervals: Record<Example, number> = {
+  rbbb: presets.rbbb.initial,
+  lbbb: presets.lbbb.initial,
+  avb: presets.avb.initial,
+}
+let clock = conduction(rhythm(), 'rbbb')
 let refresh = true,
-  t = 265,
+  t = lesson(clock).primary[3],
   playing = false,
   speed = 0.1,
   then: number | null = null,
-  request = 0,
-  clock = rhythm(75)
+  request = 0
 let scene: Scene = 'compare',
   tour: number | null = null
 const opts = setupLayers(invalidate)
 function setBPM(value: number) {
   if (tour !== null) play(false)
   const bpm = Math.min(100, Math.max(60, Math.round(value)))
-  const next = rhythm(bpm)
-  const at = clock.toRef(wrap(t, clock.rr))
-  t = next.fromRef(at)
+  const next = conduction(rhythm(bpm), clock.condition, intervals[clock.condition])
+  const ref = (scene === 'normal' ? clock.baseline : clock).toRef(wrap(t, clock.rr))
+  t = (scene === 'normal' ? next.baseline : next).fromRef(ref)
   clock = next
+  panelLesson.configure(clock)
   then = null
   $('rateValue').textContent = String(bpm)
   $('bpm').value = String(bpm)
@@ -86,7 +93,11 @@ interface Pane {
   lost?: boolean
 }
 const panes: Pane[] = [
-  { canvas, blocked: false, labels: annotate($('tags'), jump, canvas) },
+  {
+    canvas,
+    blocked: false,
+    labels: annotate($('tags'), (ref) => seek(clock.baseline.fromRef(ref)), canvas),
+  },
   { canvas: peer, blocked: true, labels: annotate($('tagsB'), jump, peer) },
 ]
 const trace = timeline({
@@ -98,6 +109,10 @@ const trace = timeline({
   closePanel: () => drawer(false),
   focusIcon: (on) =>
     setIcon($('focus'), on ? 'collapse' : 'expand', on ? '返回心脏与心电图' : '展开心电图'),
+})
+const panelLesson = lessonPanel((ms, lead) => {
+  if (lead !== undefined) trace.showKey(lead)
+  seek(ms)
 })
 function invalidate(repaint = true) {
   if (repaint) refresh = true
@@ -122,39 +137,30 @@ function frame(now: number) {
     return
   }
   refresh = false
-  const s = clock.state(wrap(t, clock.rr))
-  const delayed = scene === 'normal' ? null : withRightDelay(s, clock)
+  const ms = wrap(t, clock.rr)
+  const s = clock.baseline.state(ms)
+  const delayed = scene === 'normal' ? null : clock.state(ms)
   if (!$('app').classList.contains('focused')) {
     for (const pane of panes) {
       if (!pane.model || pane.lost || !pane.canvas.clientWidth) continue
       const state = pane.blocked ? delayed : s
       if (!state) continue
-      const condition = pane.blocked ? 'rbbb' : 'normal'
-      const project = pane.model.draw(state, opts, view, condition, s.t)
+      const condition = pane.blocked ? clock.condition : 'normal'
+      const project = pane.model.draw(
+        state,
+        opts,
+        view,
+        condition,
+        pane.blocked ? clock.toRef(ms) : s.t,
+      )
       pane.labels(project, opts, view, scene === 'compare', condition)
     }
   }
   if (delayed) {
-    updateValve('tricuspid', delayed.rv.av)
-    updateValve('pulmonary', delayed.rv.sl)
-    if (scene === 'compare') {
-      const [heading, detail] = comparisonMoment(s.t)
-      const { elapsed, normal, blocked } = qrsTiming(clock, wrap(t, clock.rr))
-      setText('difference', '相差 ' + (blocked - normal) + ' ms')
-      const bar = $('barCursor')
-      bar.hidden = elapsed < 0 || elapsed > blocked
-      if (!bar.hidden) bar.style.left = (100 * elapsed) / blocked + '%'
-      for (const button of findings) {
-        const selected = Math.abs(s.t - Number(button.dataset.ref)) < 0.5
-        button.classList.toggle(
-          'selected',
-          selected && (!button.dataset.channel || $('lead').value === button.dataset.channel),
-        )
-      }
-      setText('pointTitle', heading)
-      setText('pointBody', detail)
-      setText('sinceQRS', (elapsed >= 0 ? '+' : '−') + Math.abs(elapsed) + ' ms')
-    }
+    const right = delayed.rv ?? delayed
+    updateValve('tricuspid', right.av)
+    updateValve('pulmonary', right.sl)
+    if (scene === 'compare') panelLesson.draw(clock, ms)
   }
   trace.draw(delayed ?? s, t, clock, playing)
   if (playing) invalidate(false)
@@ -175,9 +181,11 @@ function seek(ms: number, fromChart = false) {
   t = ms
   play(false)
 }
-function jump(ref: number) {
+function jump(ref: number, mechanical = false) {
+  const timing =
+    scene === 'normal' || (mechanical && clock.condition !== 'avb') ? clock.baseline : clock
   const origin = t - wrap(t, clock.rr)
-  seek(origin + clock.fromRef(ref))
+  seek(origin + timing.fromRef(ref))
 }
 function step(by: number) {
   seek(t + by)
@@ -266,18 +274,31 @@ function setScene(next: Scene) {
     .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scene === scene)))
   setText('avName', scene === 'normal' ? '房室瓣' : '二尖瓣')
   setText('slName', scene === 'normal' ? '半月瓣' : '主动脉瓣')
-  trace.setScene(scene)
+  $('interval').disabled = scene === 'normal'
+  panelLesson.configure(clock)
+  trace.setScene(scene, clock)
   drawer(false)
   resize()
 }
-const findings = Array.from(document.querySelectorAll<HTMLButtonElement>('#lesson [data-ref]'))
-for (const button of findings)
-  button.onclick = () => {
-    if (button.dataset.channel) {
-      trace.showKey(Number(button.dataset.channel))
-    }
-    jump(Number(button.dataset.ref))
-  }
+$('example').onchange = () => {
+  const next = $('example').value
+  if (next !== 'avb' && next !== 'lbbb' && next !== 'rbbb') return
+  clock = conduction(clock.baseline, next, intervals[next])
+  setScene(scene === 'normal' ? 'compare' : scene)
+  const [lead, , , time] = lesson(clock).primary
+  trace.selectFeatureLead(lead)
+  seek(time)
+}
+function adjustInterval(value: number) {
+  if (tour !== null) play(false)
+  const { condition, baseline } = clock
+  intervals[condition] = value
+  clock = conduction(baseline, condition, value)
+  panelLesson.configure(clock)
+  invalidate()
+}
+$('interval').oninput = () => adjustInterval($('interval').valueAsNumber)
+$('resetInterval').onclick = () => adjustInterval(presets[clock.condition].initial)
 function replayLabel(active: boolean) {
   $('replay').setAttribute('aria-pressed', String(active))
   $('replayText').textContent = active ? '停止回放' : '分步回放'
@@ -287,9 +308,9 @@ $('replay').onclick = () => {
     play(false)
     return
   }
-  trace.showKey(6)
+  trace.showKey(lesson(clock).primary[0])
   setRate(rates[0])
-  jump(160)
+  seek(clock.start)
   play(true)
   tour = 0
   replayLabel(true)
@@ -326,8 +347,10 @@ for (const pane of panes) {
 observer.observe($('trace'))
 document.querySelectorAll<HTMLButtonElement>('button[data-scene]').forEach((b) => {
   const next = b.dataset.scene
-  if (next === 'normal' || next === 'rbbb' || next === 'compare') b.onclick = () => setScene(next)
+  if (next === 'normal' || next === 'blocked' || next === 'compare')
+    b.onclick = () => setScene(next)
 })
+$('example').value = clock.condition
 setBPM(75)
 setScene('compare')
 trace.showKey(6)

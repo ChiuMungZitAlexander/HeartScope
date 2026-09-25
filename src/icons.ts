@@ -7,6 +7,7 @@ const icons = {
   center:
     '<path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2"/>',
   close: '<path d="M5 5l14 14M5 19 19 5"/>',
+  reset: '<path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/>',
   plus: '<path d="M4 12h16M12 4v16"/>',
   minus: '<path d="M4 12h16"/>',
   prev: '<path d="M5 5v14m14-13v12L9 12z" fill="currentColor"/>',

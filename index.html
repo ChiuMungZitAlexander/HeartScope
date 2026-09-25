@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#081524" />
-    <title>HeartScope · 正常传导与右束支阻滞对照 · {{VERSION}}</title>
+    <title>HeartScope · 心脏传导对照实验 · {{VERSION}}</title>
     <style>
       /* STYLES */
     </style>
@@ -26,11 +26,34 @@
               <rect x="14" y="2" width="9" height="16" rx="1.5" /></svg
             >同步对照
           </button>
-          <button data-scene="normal" aria-pressed="false">正常传导</button>
-          <button data-scene="rbbb" aria-pressed="false" title="完全性右束支传导阻滞">
-            右束支阻滞
-          </button>
+          <button data-scene="normal" aria-pressed="false" title="只看正常传导">正常</button>
+          <button data-scene="blocked" aria-pressed="false" title="只看所选阻滞示例">阻滞</button>
         </nav>
+        <div id="experiment" role="group" aria-label="传导实验">
+          <label class="choice">
+            <select id="example" aria-label="选择传导阻滞示例">
+              <option value="rbbb">右束支阻滞</option>
+              <option value="lbbb">左束支阻滞</option>
+              <option value="avb">一度房室阻滞</option>
+            </select>
+          </label>
+          <div id="tuning">
+            <label for="interval"
+              ><span id="intervalName">QRS</span>
+              <output id="intervalValue" for="interval">140</output> ms</label
+            >
+            <input
+              type="range"
+              id="interval"
+              min="120"
+              max="160"
+              step="5"
+              value="140"
+              aria-label="调节阻滞侧 QRS 时限"
+            />
+            <button id="resetInterval" data-icon="reset" title="恢复默认传导时长"></button>
+          </div>
+        </div>
         <div class="rhythm"><i class="led"></i><span>窦性心律</span></div>
         <div id="rateBox">
           <button id="slower" title="心率减少 1 次/分" data-icon="minus"></button>
@@ -64,7 +87,8 @@
         <div id="hearts">
           <section class="pane" id="standard">
             <div class="caseTitle">
-              <strong>正常传导</strong><span>QRS <b>85</b> ms</span>
+              <strong>正常传导</strong
+              ><span><span id="normalMetric">QRS</span> <b id="normalMs">85</b> ms</span>
             </div>
             <div class="surface">
               <canvas
@@ -77,7 +101,8 @@
           </section>
           <section class="pane" id="blocked">
             <div class="caseTitle">
-              <strong>完全性右束支<span>传导</span>阻滞</strong><span>QRS <b>140</b> ms</span>
+              <strong id="exampleTitle">完全性右束支传导阻滞</strong
+              ><span><span id="exampleMetric">QRS</span> <b id="exampleMs">140</b> ms</span>
             </div>
             <div class="surface">
               <canvas
@@ -122,19 +147,21 @@
         <div role="status" id="loading">正在载入三维心脏…</div>
       </main>
       <section id="lesson" aria-label="同刻对照解读">
-        <div class="row lessonTime"><span>距 QRS 起点</span><output id="sinceQRS"></output></div>
+        <div class="row lessonTime">
+          <span id="timeOrigin">距 QRS 起点</span><output id="sinceQRS"></output>
+        </div>
         <h2 id="pointTitle"></h2>
         <p id="pointBody"></p>
         <div class="duration">
           <div class="row">
-            <h3>QRS 时限</h3>
+            <h3 id="metricTitle">QRS 时限</h3>
             <b id="difference">相差 55 ms</b>
           </div>
           <div class="bars">
-            <button data-ref="245" title="定位正常 QRS 终点">
+            <button title="定位正常 QRS 终点">
               <span>正常</span><i><u></u></i><b>85 ms</b>
             </button>
-            <button data-ref="300" title="定位阻滞 QRS 终点">
+            <button title="定位阻滞 QRS 终点">
               <span>阻滞</span><i><u></u></i><b>140 ms</b>
             </button>
             <div class="marker"><i id="barCursor"></i></div>
@@ -149,17 +176,17 @@
             </button>
           </div>
           <div class="findings">
-            <button data-ref="265" data-channel="6">
-              <svg viewBox="0 0 42 22"><path d="M1 13h6l3-4 4 11 7-18 5 11 5 2 6-2h4" /></svg
-              ><span>V1</span><strong>末段 R′ 波</strong>
+            <button>
+              <svg viewBox="0 0 42 22" aria-hidden="true"><path /></svg><span></span
+              ><strong></strong>
             </button>
-            <button data-ref="254" data-channel="0">
-              <svg viewBox="0 0 42 22"><path d="M1 12h5l4-10 4 13q1 4 7 4t10-7h10" /></svg
-              ><span>I、V6</span><strong>宽 S 波</strong>
+            <button>
+              <svg viewBox="0 0 42 22" aria-hidden="true"><path /></svg><span></span
+              ><strong></strong>
             </button>
-            <button data-ref="412" data-channel="6">
-              <svg viewBox="0 0 42 22"><path d="M1 9h6q5 0 9 6t10 0 9-6h6" /></svg><span>V1</span
-              ><strong>T 波倒置</strong>
+            <button>
+              <svg viewBox="0 0 42 22" aria-hidden="true"><path /></svg><span></span
+              ><strong></strong>
             </button>
           </div>
         </div>
@@ -213,7 +240,9 @@
             ><strong>12 导联</strong>
           </div>
           <div id="layouts" class="seg" role="group" aria-label="心电图布局">
-            <button data-layout="key" aria-pressed="false" title="V1、I、V6">重点导联</button>
+            <button id="keyLayout" data-layout="key" aria-pressed="false" title="V1、I、V6">
+              重点导联
+            </button>
             <button data-layout="grid" aria-pressed="true" title="3 行 4 列同步对照">
               <svg viewBox="0 0 22 18">
                 <rect x="1" y="1.5" width="20" height="15" rx="1" />
@@ -286,7 +315,7 @@
           <div id="waveKeys" role="group" aria-label="定位电活动">
             <button data-wave="49" title="P 波，心房去极化">P 波</button>
             <button data-wave="193" title="QRS 波群，心室去极化">QRS</button>
-            <button data-wave="265" title="V1 或 V2 的末段 R′ 峰">R′</button>
+            <button id="featureKey" data-wave="feature" title="V1 或 V2 的末段 R′ 峰">R′</button>
             <button data-wave="412" title="T 波，心室复极">T 波</button>
           </div>
           <div id="measurement" hidden>

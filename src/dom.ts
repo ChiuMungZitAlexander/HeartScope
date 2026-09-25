@@ -7,6 +7,9 @@ interface Controls {
   plot: HTMLCanvasElement
   opacity: HTMLInputElement
   bpm: HTMLInputElement
+  example: HTMLSelectElement
+  interval: HTMLInputElement
+  resetInterval: HTMLButtonElement
   lead: HTMLSelectElement
   windowSize: HTMLSelectElement
   mode: HTMLSelectElement
