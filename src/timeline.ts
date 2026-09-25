@@ -11,6 +11,7 @@ import type { Signals } from './signal.ts'
 
 interface TimelineControls {
   seek(time: number, fromChart?: boolean): void
+  seekInBeat(ms: number): void
   jump(ref: number, mechanical?: boolean): void
   change(): void
   isPlaying(): boolean
@@ -195,7 +196,7 @@ export function timeline(api: TimelineControls) {
         if (b.id !== 'featureKey') return jump(Number(b.dataset.wave))
         const [lead, , , time] = lesson(clock).primary
         choose(lead)
-        seek(time)
+        api.seekInBeat(time)
       }),
   )
   $('focus').onclick = () => focus(!focused)
@@ -469,6 +470,12 @@ export function timeline(api: TimelineControls) {
     const major =
       [200, 500, 1000, 2000, 5000, 10000].find((step) => (boxes[0].w * step) / span >= 36) || 10000
     const vertical = boxes[0].h < 42 ? 1 : 0.5
+    const overlay = comparing() && !boxes[0].stacked
+    const volumeLabel = overlay ? '正常侧左室容积' : '左室容积'
+    const volume = $('volume')
+    volume.title = '在选中导联上叠加相对' + volumeLabel
+    volume.setAttribute('aria-label', volumeLabel)
+    text('volumeLabel', volumeLabel)
     text(
       'layoutText',
       comparing()

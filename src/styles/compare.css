@@ -755,7 +755,8 @@
     flex-direction: row;
   }
 }
-@media (min-width: 776px) and (max-width: 930px) and (max-height: 760px) {
+@media (min-width: 776px) and (max-width: 930px) and (max-height: 760px),
+  (min-width: 901px) and (max-width: 930px) and (orientation: landscape) {
   #app[data-scene='compare'][data-layout='list']:not(.focused) #hearts {
     flex-direction: column;
   }
@@ -1060,13 +1061,33 @@
     min-width: 26px;
   }
   #app[data-scene='compare']:not(.focused):not([data-layout='list']) {
-    min-height: 788px;
-    grid-template-rows: var(--bar) minmax(210px, 1fr) auto clamp(218px, 30dvh, 300px) var(
-        --controls
-      );
+    min-height: 700px;
+    --deck: clamp(190px,calc(40dvh - 85px),300px);
+    grid-template-rows: var(--bar) minmax(165px, 1fr) auto var(--deck) var(--controls);
   }
   #app[data-layout='list']:not(.focused) {
-    min-height: 900px;
+    min-height: 700px;
+    --deck: clamp(330px,calc(55dvh - 55px),435px);
+    grid-template-rows: var(--bar) minmax(0, 1fr) var(--deck) var(--controls);
+  }
+}
+@media (max-width: 600px) and (max-height: 770px) {
+  :root {
+    --bar: 114px;
+  }
+  header {
+    grid-template-rows: 39px 35px 36px;
+  }
+  #app[data-scene='compare']:not(.focused):not([data-layout='list']) #lesson {
+    min-height: 107px;
+    grid-template-columns: 116px minmax(0, 1fr);
+    padding-block: 4px;
+  }
+  #lesson #pointTitle {
+    font-size: 15px;
+  }
+  #lesson #pointBody {
+    font-size: 11px;
   }
 }
 @media (max-width: 370px) {

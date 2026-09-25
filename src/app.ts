@@ -96,12 +96,13 @@ const panes: Pane[] = [
   {
     canvas,
     blocked: false,
-    labels: annotate($('tags'), (ref) => seek(clock.baseline.fromRef(ref)), canvas),
+    labels: annotate($('tags'), (ref) => seekInBeat(clock.baseline.fromRef(ref)), canvas),
   },
   { canvas: peer, blocked: true, labels: annotate($('tagsB'), jump, peer) },
 ]
 const trace = timeline({
   seek,
+  seekInBeat,
   jump,
   change: invalidate,
   isPlaying: () => playing,
@@ -112,7 +113,7 @@ const trace = timeline({
 })
 const panelLesson = lessonPanel((ms, lead) => {
   if (lead !== undefined) trace.showKey(lead)
-  seek(ms)
+  seekInBeat(ms)
 })
 function invalidate(repaint = true) {
   if (repaint) refresh = true
@@ -181,11 +182,13 @@ function seek(ms: number, fromChart = false) {
   t = ms
   play(false)
 }
+function seekInBeat(ms: number) {
+  seek(t - wrap(t, clock.rr) + ms)
+}
 function jump(ref: number, mechanical = false) {
   const timing =
     scene === 'normal' || (mechanical && clock.condition !== 'avb') ? clock.baseline : clock
-  const origin = t - wrap(t, clock.rr)
-  seek(origin + timing.fromRef(ref))
+  seekInBeat(timing.fromRef(ref))
 }
 function step(by: number) {
   seek(t + by)
@@ -287,7 +290,7 @@ $('example').onchange = () => {
   setScene(scene === 'normal' ? 'compare' : scene)
   const [lead, , , time] = lesson(clock).primary
   trace.selectFeatureLead(lead)
-  seek(time)
+  seekInBeat(time)
 }
 function adjustInterval(value: number) {
   if (tour !== null) play(false)
