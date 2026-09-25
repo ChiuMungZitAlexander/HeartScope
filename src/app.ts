@@ -87,7 +87,7 @@ interface Pane {
 }
 const panes: Pane[] = [
   { canvas, blocked: false, labels: annotate($('tags'), jump, canvas) },
-  { canvas: peer, blocked: true, labels: annotate($('tagsB'), jump, peer, true) },
+  { canvas: peer, blocked: true, labels: annotate($('tagsB'), jump, peer) },
 ]
 const trace = timeline({
   seek,
@@ -129,8 +129,9 @@ function frame(now: number) {
       if (!pane.model || pane.lost || !pane.canvas.clientWidth) continue
       const state = pane.blocked ? delayed : s
       if (!state) continue
-      const project = pane.model.draw(state, opts, view)
-      pane.labels(project, opts, view, scene === 'compare')
+      const condition = pane.blocked ? 'rbbb' : 'normal'
+      const project = pane.model.draw(state, opts, view, condition, s.t)
+      pane.labels(project, opts, view, scene === 'compare', condition)
     }
   }
   if (delayed) {
@@ -304,7 +305,7 @@ for (const control of document.querySelectorAll('#ribbon button,#ribbon select')
 }
 const observer = new ResizeObserver(resize)
 for (const pane of panes) {
-  const { canvas, blocked } = pane
+  const { canvas } = pane
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault()
     pane.lost = true
@@ -316,7 +317,7 @@ for (const pane of panes) {
     resize()
   })
   try {
-    pane.model = anatomy(canvas, modelData, blocked)
+    pane.model = anatomy(canvas, modelData)
   } catch (error) {
     console.error(error)
   }

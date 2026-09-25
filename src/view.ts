@@ -1,7 +1,9 @@
 import * as T from 'three'
-import { BLOCK_SITE } from './electric.ts'
+import { AV_NODE, BLOCK_SITE, LEFT_BLOCK_SITE, SA_NODE } from './electric.ts'
 import { $, context2d } from './dom.ts'
+import { LBBB_R, R_PRIME } from './leads.ts'
 import type { Coordinates, LayerOptions, Project } from './anatomy.ts'
+import type { Condition } from './conduction.ts'
 
 export interface ViewState {
   q: T.Quaternion
@@ -205,7 +207,6 @@ type Annotation = [
 ]
 interface HitBox {
   name: string
-  abbr: string
   x: number
   y: number
   w: number
@@ -213,19 +214,15 @@ interface HitBox {
   ref: number
 }
 
-// Each label carries its own jump time. The AV node and aortic valve
-// share an abbreviation but point to different phases.
-export function annotate(
-  canvas: HTMLCanvasElement,
-  jump: (ref: number) => void,
-  heart = $('heart'),
-  blocked = false,
-) {
+// A label jump is on the electrical reference clock for the selected pane.
+function landmarks(condition: Condition) {
+  const right = condition === 'rbbb',
+    left = condition === 'lbbb'
   const chambers: Annotation[] = [
     ['右心房', 'RA', [475, 405, 18], 0, 40],
     ['左心房', 'LA', [875, 431, -45], 1, 78],
-    ['右心室', 'RV', [527, 699, 84, 1], 0, blocked ? 265 : 214],
-    ['左心室', 'LV', [831, 707, 48, 2], 1, 214],
+    ['右心室', 'RV', [527, 699, 84, 1], 0, right ? R_PRIME : 214],
+    ['左心室', 'LV', [831, 707, 48, 2], 1, left ? LBBB_R : 214],
   ]
   const valves: Annotation[] = [
     ['三尖瓣', 'TV', [518, 540, -56, 1], 0, 622],
@@ -234,13 +231,31 @@ export function annotate(
     ['主动脉瓣', 'AV', [688, 506, 78, 3], 1, 324],
   ]
   const nodes: Annotation[] = [
-    ['窦房结', 'SA', [474, 289, 128], 2, 4],
-    ['房室结', 'AV', [609, 516, -57], 2, 116],
+    ['窦房结', 'SA', SA_NODE, 2, 4],
+    ['房室结', 'AV', AV_NODE, 2, 116],
   ]
   const branches: Annotation[] = [
-    blocked ? ['阻滞点', 'RBB', BLOCK_SITE, 3, 265] : ['右束支', 'RBB', BLOCK_SITE, 2, 181],
-    ['左束支', 'LBB', [718, 803, 21], 2, 193],
+    right ? ['阻滞点', 'RBB', BLOCK_SITE, 3, R_PRIME] : ['右束支', 'RBB', BLOCK_SITE, 2, 181],
+    left
+      ? ['阻滞点', 'LBB', LEFT_BLOCK_SITE, 3, LBBB_R]
+      : ['左束支', 'LBB', [718, 803, 21], 2, 193],
   ]
+  return {
+    chambers,
+    valves,
+    electrical: [...nodes, ...branches],
+    compact: condition === 'avb' ? nodes : branches,
+    withNodes: [...chambers, ...nodes],
+  }
+}
+
+export function annotate(
+  canvas: HTMLCanvasElement,
+  jump: (ref: number) => void,
+  heart = $('heart'),
+) {
+  let lastCondition: Condition = 'normal',
+    tags = landmarks(lastCondition)
   const clicks: HitBox[] = []
   function hit(e: PointerEvent) {
     const r = heart.getBoundingClientRect()
@@ -266,12 +281,18 @@ export function annotate(
         : null
   })
   heart.addEventListener('pointerup', (e) => {
-    if (down && down.abbr === hit(e)?.abbr) jump(down.ref)
+    if (down && down.name === hit(e)?.name) jump(down.ref)
     down = null
   })
   heart.addEventListener('pointercancel', () => (down = null))
   const g = context2d(canvas)
-  return function draw(project: Project, opts: LayerOptions, view: ViewState, paired = false) {
+  return function draw(
+    project: Project,
+    opts: LayerOptions,
+    view: ViewState,
+    paired = false,
+    condition: Condition = 'normal',
+  ) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight,
       dpr = Math.min(2, window.devicePixelRatio || 1)
@@ -282,17 +303,18 @@ export function annotate(
     }
     clicks.length = 0
     g.clearRect(0, 0, w, h)
-    if (!opts.labels || (paired && w < 290)) return
-    const labels =
-      paired && opts.electric
-        ? branches
-        : opts.wall || opts.cavity
-          ? chambers
-          : opts.valves
-            ? valves
-            : opts.electric
-              ? nodes
-              : []
+    if (!opts.labels || (paired ? w < 290 || h < 85 : h < 205)) return
+    if (condition !== lastCondition) {
+      tags = landmarks(condition)
+      lastCondition = condition
+      down = null
+    }
+    let labels: Annotation[] = []
+    if (paired && opts.electric) labels = h >= 160 ? tags.electrical : tags.compact
+    else if (opts.wall || opts.cavity)
+      labels = opts.electric && h >= 315 && w >= 420 ? tags.withNodes : tags.chambers
+    else if (opts.valves) labels = tags.valves
+    else if (opts.electric) labels = tags.electrical
     const cx = w / 2 + view.dx
     const width = bound(Math.min(w / 1140, h / 1078) * 535 * view.zoom, w * 0.21, w * 0.39)
     const size = paired ? (w < 435 ? 11 : 13) : w < 590 ? 12 : w < 850 ? 14 : 16
@@ -303,6 +325,8 @@ export function annotate(
         abbr,
         ref,
         pos: project(p),
+        marker: i === 3,
+        node: p === SA_NODE || p === AV_NODE,
         color: ['#79d9ff', '#ffacb8', '#ffd170', '#ff958d'][i],
       }))
       .filter(({ pos: [x, y] }) => x > 4 && x < w - 4 && y > 14 && y < h - 14)
@@ -315,7 +339,10 @@ export function annotate(
             : (i < items.length / 2 ? -1 : 1) === dir,
         )
         .sort((a, b) => a.pos[1] - b.pos[1])
-      let prev = 18
+      const top = paired ? 24 : 76,
+        bottom = paired ? 35 : 85
+      const spacing = Math.min(54, (h - top - bottom) / Math.max(1, list.length - 1))
+      let prev = top - spacing
       for (let idx = 0; idx < list.length; idx++) {
         const {
           name,
@@ -323,19 +350,16 @@ export function annotate(
           ref,
           pos: [x, y],
           color,
+          marker,
+          node,
         } = list[idx]
         const tx = bound(cx + width * dir, size * name.length + 14, w - size * name.length - 14)
-        const top = paired ? 24 : 82,
-          bottom = paired ? 35 : 93
-        let ty = bound(y, Math.max(top, prev + 54), h - bottom - (list.length - idx - 1) * 54)
-        if (list.length === 2 && list[1].pos[1] - list[0].pos[1] < 60 && idx === 0)
-          ty = Math.max(82, ty - 30)
+        const ty = bound(y, prev + spacing, h - bottom - (list.length - idx - 1) * spacing)
         prev = ty
         const gap = (tx - x) * dir
         if (gap < 8) continue
         clicks.push({
           name,
-          abbr,
           x: tx + dir * size * name.length * 0.5,
           y: ty + 5,
           w: size * name.length * 0.5 + 9,
@@ -349,12 +373,13 @@ export function annotate(
         g.strokeStyle = '#c1daedac'
         g.beginPath()
         g.moveTo(tx - dir * 9, ty)
-        const marker = blocked && abbr === 'RBB'
-        const inset = marker ? Math.min(gap - 2, Math.max(7, h * view.zoom * 0.023)) : 0
+        // Preserve the luminous SA/AV nodes and red obstruction markers.
+        const radius = marker ? 0.023 : node ? 0.012 : 0
+        const inset = radius ? Math.min(gap - 2, Math.max(6, h * view.zoom * radius)) : 0
         g.lineTo(x + (tx - x) * 0.46, ty)
         g.lineTo(x + dir * inset, y)
         g.stroke()
-        if (!marker) {
+        if (!marker && !node) {
           g.beginPath()
           g.arc(x, y, 3.25, 0, Math.PI * 2)
           g.fillStyle = '#e3f4ff'

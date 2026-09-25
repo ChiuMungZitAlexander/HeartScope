@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { makeFlow } from './flow.ts'
-import { makeElectric } from './electric.ts'
+import { electricalLayers } from './electric.ts'
+import type { Condition } from './conduction.ts'
 import { deform, type BeatState, type MotionState } from './cycle.ts'
 import type { HeartModel, PackedMesh } from './model.ts'
 import type { ViewState } from './view.ts'
@@ -92,7 +93,7 @@ void main(){
   gl_Position=projectionMatrix*mv;
 }`
 const fragmentShader = `
-uniform float ms, excitement, ten, A, blocked;
+uniform float ms, excitement, ten, A, delayedSide;
 varying vec3 norm,origin;
 varying float trim;
 varying float kind,depth;
@@ -135,8 +136,11 @@ void main(){
     // In the oblique atlas frame the RV lies at lower x. The slow front
     // travels from the septum out to the free wall, across and behind the apex.
     float right=kind>3.5?1.:(kind>2.5?0.:1.-smoothstep(641.+66.*y,709.+66.*y,origin.x));
-    float late=atr?0.:blocked*right;
-    float transit=clamp((688.+32.*y-origin.x)/282.,0.,1.);
+    // Positive selects the RV, negative the LV. Atria always retain the
+    // sinus sequence. Both slow fronts start on the conducting side.
+    float late=atr?0.:(delayedSide<0.?1.-right:delayedSide*right);
+    float travel=delayedSide<0.?(origin.x-653.-22.*y)/305.:(688.+32.*y-origin.x)/282.;
+    float transit=clamp(travel,0.,1.);
     float arrival=min(300.,215.+83.*transit+.028*abs(origin.z));
     ventricularLag=mix(ventricularLag,arrival,late);
     float lag=atr?min(102.,distance(origin,vec3(474.,289.,128.))*.183)
@@ -208,7 +212,7 @@ function geometry(entry: PackedMesh) {
   geo.computeVertexNormals()
   return geo
 }
-export function anatomy(canvas: HTMLCanvasElement, data: HeartModel, blocked = false) {
+export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
   const renderer = new T.WebGLRenderer({
     canvas,
     alpha: true,
@@ -223,10 +227,10 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel, blocked = f
   const rig = new T.Group(),
     overlay = new T.Scene()
   overlay.add(rig)
-  const electric = makeElectric(drawing, rig, point, blocked),
+  const drawElectrical = electricalLayers(drawing, rig, point),
     flow = makeFlow(drawing, rig, point)
   const u = {
-    blocked: { value: Number(blocked) },
+    delayedSide: { value: 0 },
     rvKTE: { value: new T.Vector3() },
     ms: { value: 0 },
     A: { value: 0 },
@@ -280,13 +284,20 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel, blocked = f
     camera.top = height / unit / 2
     camera.bottom = -camera.top
   }
-  function draw(state: BeatState, opts: LayerOptions, view: ViewState): Project {
+  function draw(
+    state: BeatState,
+    opts: LayerOptions,
+    view: ViewState,
+    condition: Condition = 'normal',
+    electricalRef = state.t,
+  ): Project {
     const shape = opts.motion ? state : rest
     const move: Point = (x, y, z, type = 0) => point(...deform(x, y, z, type, shape))
     for (const k of ['k', 'A', 'ten', 'early'] as const) u[k].value = shape[k]
     const right = shape.rv ?? shape
     u.rvKTE.value.set(right.k, right.ten, right.early)
-    u.ms.value = state.t
+    u.ms.value = electricalRef
+    u.delayedSide.value = condition === 'rbbb' ? 1 : condition === 'lbbb' ? -1 : 0
     u.excitement.value = Number(opts.electric)
     cu.opacity.value = opts.opacity
     camera.zoom = view.zoom
@@ -307,14 +318,13 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel, blocked = f
     renderer.render(flat, camera)
     flow.valves.visible = opts.valves
     flow.blood.visible = opts.blood
-    electric.electric.visible = opts.electric
     if (opts.blood || opts.valves) {
       const fixed = opts.motion
         ? state
         : { ...state, k: 0, rv: state.rv ? { ...state.rv, k: 0 } : undefined }
       flow.update(fixed, move)
     }
-    if (opts.electric) electric.update(state, move)
+    drawElectrical(condition, opts.electric, electricalRef, move)
     renderer.render(overlay, camera)
     return (coords) => {
       const p = move(...coords)

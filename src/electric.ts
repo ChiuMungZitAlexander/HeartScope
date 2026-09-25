@@ -1,5 +1,6 @@
 import type { Object3D, Vector3 } from 'three'
 import type { Drawing, Point } from './anatomy.ts'
+import type { Condition } from './conduction.ts'
 import type { BeatState } from './cycle.ts'
 
 type Knot = readonly [x: number, y: number, z: number, activationMs: number]
@@ -17,14 +18,48 @@ interface Sample {
 // Atrial dotted lines illustrate spread through the atrial myocardium.
 // The paths and the displayed diameters are schematic.
 export const BLOCK_SITE = Object.freeze([640, 650, 12] as const)
+export const LEFT_BLOCK_SITE = Object.freeze([656, 586, 27] as const)
+export const SA_NODE = [474, 289, 128] as const
+export const AV_NODE = [609, 516, -57] as const
 
-export function makeElectric(THREE: Drawing, root: Object3D, point: Point, blocked = false) {
+// Cache at most three strip meshes per viewport. First-degree AV delay
+// changes the node dwell time, leaving the downstream geometry intact.
+export function electricalLayers(THREE: Drawing, root: Object3D, point: Point) {
+  const layers = new Map<Condition, ReturnType<typeof makeElectric>>()
+  let active: ReturnType<typeof makeElectric> | undefined
+  return (condition: Condition, visible: boolean, t: number, move: Point) => {
+    if (active) active.electric.visible = false
+    if (!visible) return
+    const route = condition === 'avb' ? 'normal' : condition
+    active = layers.get(route)
+    if (!active) {
+      active = makeElectric(THREE, root, point, route)
+      layers.set(route, active)
+    }
+    active.electric.visible = true
+    active.update({ t }, move)
+  }
+}
+
+export function makeElectric(
+  THREE: Drawing,
+  root: Object3D,
+  point: Point,
+  condition: Condition | boolean = 'normal',
+) {
+  const rightBlocked = condition === 'rbbb' || condition === true
+  const leftBlocked = condition === 'lbbb'
+  const blockSite: readonly [number, number, number] | null = rightBlocked
+    ? BLOCK_SITE
+    : leftBlocked
+      ? LEFT_BLOCK_SITE
+      : null
   const electric = new THREE.Group()
   electric.name = '电传导'
   root.add(electric)
 
-  const SA: Knot = [474, 289, 128, 0],
-    AV: Knot = [609, 516, -57, 78]
+  const SA: Knot = [...SA_NODE, 0],
+    AV: Knot = [...AV_NODE, 78]
   const his: Knot = [631, 573, 28, 160],
     bif: Knot = [667, 591, 27, 166]
   const rv: Knot = [582, 868, 27, 203],
@@ -113,15 +148,19 @@ export function makeElectric(THREE: Drawing, root: Object3D, point: Point, block
   // share the distal His landmark and the same activation clock.
   path([[AV[0], AV[1], AV[2], 126], [632, 530, -12, 143], his], 6.5)
   const distal: Knot[] = [[647, 689, 13, 176], [656, 741, 12, 184], [616, 813, 23, 195], rv]
-  if (blocked) {
+  if (rightBlocked) {
     path([his, [636, 622, 14, 167]], 5.5)
     path([[645, 678, 13, 175], ...distal], 5.5, { style: SILENT })
   } else {
     path([his, [636, 628, 12, 168], ...distal], 5.5)
   }
+  // Interrupt the left trunk before it divides. Neither fascicle nor
+  // its downstream Purkinje arborization receives a fast impulse.
+  const leftStyle = leftBlocked ? SILENT : FIBER
+  if (leftBlocked) path([his, [642, 579, 28, 162]], 5.5)
   path(
     [
-      his,
+      ...(leftBlocked ? [] : [his]),
       bif,
       [678, 613, 39, 169],
       [692, 686, 33, 178],
@@ -130,6 +169,7 @@ export function makeElectric(THREE: Drawing, root: Object3D, point: Point, block
       lv,
     ],
     5.5,
+    { style: leftStyle },
   )
   path(
     [
@@ -141,11 +181,12 @@ export function makeElectric(THREE: Drawing, root: Object3D, point: Point, block
       lp,
     ],
     3.9,
+    { style: leftStyle },
   )
 
   // Free-wall, apical and anterior arborization on different depth planes.
   const rightEnd = (knots: Knot[], d: number) =>
-    path(knots, d, { tip: true, style: blocked ? SILENT : FIBER })
+    path(knots, d, { tip: true, style: rightBlocked ? SILENT : FIBER })
   rightEnd(
     [
       rv,
@@ -167,7 +208,7 @@ export function makeElectric(THREE: Drawing, root: Object3D, point: Point, block
     4.0,
   )
   rightEnd([ra, [653, 926, -48, 221], [655, 892, -82, 229], [635, 854, -111, 241]], 3.1)
-  const end = (knots: Knot[], d: number) => path(knots, d, { tip: true })
+  const end = (knots: Knot[], d: number) => path(knots, d, { tip: true, style: leftStyle })
   end(
     [lv, [811, 916, -24, 209], lf, [915, 820, -12, 227], [932, 746, 40, 237], [929, 671, 28, 245]],
     4.6,
@@ -197,11 +238,11 @@ export function makeElectric(THREE: Drawing, root: Object3D, point: Point, block
   end([lp, [768, 757, -135, 214], [745, 688, -165, 229], [749, 632, -163, 241]], 3.2)
   end([lp, [809, 769, -147, 214], [835, 688, -159, 231], [847, 646, -155, 241]], 3.3)
 
-  if (blocked) {
+  const wave = (knots: Knot[]) => path(knots, 10, { style: MYOCARDIUM })
+  if (rightBlocked) {
     // Transient wavefront samples through the septum and around the anterior
     // and posterior RV walls. These model myocardial spread, not extra fibers.
     // The arrival times are illustrative and align with the 140 ms QRS.
-    const wave = (knots: Knot[]) => path(knots, 10, { style: MYOCARDIUM })
     wave([
       [686, 690, 76, 215],
       [675, 688, 160, 225],
@@ -235,6 +276,46 @@ export function makeElectric(THREE: Drawing, root: Object3D, point: Point, block
       [565, 867, 187, 265],
       [510, 857, 141, 281],
       [457, 828, 103, 296],
+    ])
+  } else if (leftBlocked) {
+    // Right-to-left septal activation, then around the LV cavity to the
+    // lateral wall. Paths fitted to the ventricular mesh on four levels.
+    // https://pmc.ncbi.nlm.nih.gov/articles/PMC3294208/
+    wave([
+      [650, 690, 44, 215],
+      [680, 687, 144, 225],
+      [718, 680, 176, 236],
+      [790, 672, 204, 254],
+      [860, 659, 177, 272],
+      [920, 648, 119, 288],
+      [965, 640, 37, 300],
+    ])
+    wave([
+      [670, 742, -77, 217],
+      [690, 741, -135, 226],
+      [745, 733, -175, 242],
+      [825, 724, -179, 264],
+      [890, 705, -154, 281],
+      [944, 690, -110, 294],
+      [970, 677, -49, 300],
+    ])
+    wave([
+      [665, 754, 51, 215],
+      [689, 763, 167, 226],
+      [738, 766, 200, 240],
+      [797, 767, 214, 255],
+      [860, 765, 187, 273],
+      [918, 758, 134, 287],
+      [968, 750, 56, 298],
+    ])
+    wave([
+      [674, 865, 46, 220],
+      [700, 867, 139, 231],
+      [750, 869, 185, 245],
+      [802, 856, 202, 259],
+      [866, 837, 165, 275],
+      [918, 817, 117, 288],
+      [957, 802, 46, 297],
     ])
   }
 
@@ -369,7 +450,7 @@ export function makeElectric(THREE: Drawing, root: Object3D, point: Point, block
   const av = addNode('房室结', AV, 8.5)
 
   // The marker follows the 3D obstruction but faces the viewer at every angle.
-  const marker = blocked
+  const marker = blockSite
     ? new THREE.Mesh(
         quad,
         new THREE.ShaderMaterial({
@@ -405,7 +486,7 @@ export function makeElectric(THREE: Drawing, root: Object3D, point: Point, block
       )
     : null
   if (marker) {
-    marker.name = '右束支阻滞'
+    marker.name = rightBlocked ? '右束支阻滞' : '左束支阻滞'
     marker.renderOrder = 60
     marker.frustumCulled = false
     electric.add(marker)
@@ -420,7 +501,7 @@ export function makeElectric(THREE: Drawing, root: Object3D, point: Point, block
     const t = (time.value = s.t)
     sa(move, 1 - ramp(5, 62, t) + ramp(790, 800, t))
     av(move, ramp(71, 82, t) * (1 - ramp(127, 158, t)))
-    if (marker) marker.position.copy(move(...BLOCK_SITE))
+    if (marker && blockSite) marker.position.copy(move(...blockSite))
     for (const p of samples) p.current = move(p.x, p.y, p.z)
     for (let i = 0; i < samples.length; i++) {
       const p = samples[i]
