@@ -72,10 +72,14 @@ export function timeMap(end: number, rr: number) {
     if (ms <= 0) return 0
     if (ms >= rr) return end
     const p = segmentAt(ms, 'm1')
-    if (ms === p.m1) return p.r1
     const d = ms - p.m0
     // Stable positive root for d = v0*x + acc*x²/2, including acc = 0.
-    return Math.min(end, p.r0 + (2 * d) / (p.v0 + Math.sqrt(p.v0 * p.v0 + 2 * p.acc * d)))
+    const ref =
+      ms === p.m1 ? p.r1 : p.r0 + (2 * d) / (p.v0 + Math.sqrt(p.v0 * p.v0 + 2 * p.acc * d))
+    // A round trip across two clocks can land a few ulps before a phase
+    // boundary. Keep exact integer landmarks on the intended side.
+    const landmark = Math.round(ref)
+    return Math.abs(ref - landmark) < 1e-10 ? landmark : Math.min(end, ref)
   }
   function slope(ref: number) {
     const p = segmentAt(ref, 'r1')

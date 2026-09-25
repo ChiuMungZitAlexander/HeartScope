@@ -21,6 +21,8 @@ for (const condition of ['rbbb', 'lbbb', 'avb'] as const) {
         near(c.fromRef(av ? 245 : 300) - c.fromRef(160), av ? 85 : value)
         near(c.fromRef(104), base.fromRef(104))
         near(c.end - c.start, value)
+        assert.equal(c.toRef(c.end), av ? 160 : 300)
+        if (av) assert.equal(c.state(c.end).phase, 2)
         near(c.normalEnd - c.start, av ? base.fromRef(160) : 85)
         let last = -1
         for (let ref = 0; ref <= 800; ref++) {

@@ -92,7 +92,7 @@ export function lesson(clock: Conduction) {
 }
 
 export function comparisonMoment(ms: number, clock: Conduction): Explanation {
-  const { condition, normalEnd, end } = clock
+  const { condition, normalEnd } = clock
   const ref = clock.toRef(ms)
   if (ref < 104)
     return ['心房激动', '两侧的激动都起自窦房结。两组 P 波形态相同，心房按同样的节律收缩。']
@@ -102,7 +102,7 @@ export function comparisonMoment(ms: number, clock: Conduction): Explanation {
         '房室结延迟',
         '两组 P 波都已结束。本例把额外的延迟放在房室结，观察两侧金色光点亮起的时长。',
       ]
-    if (ms < end)
+    if (ref < QRS_START)
       return [
         'PR 间期延长',
         '正常侧的 QRS 已经开始，阻滞侧还在等待。阴影标出从 P 波起点算起，两组 PR 间期相差的时间。',
@@ -139,7 +139,7 @@ export function comparisonMoment(ms: number, clock: Conduction): Explanation {
         ? '激动从右室经室间隔传向左室。观察 V1 向下的 QS 波，以及 I、V6 宽大的 R 波。'
         : '正常侧双心室接近同步激动。阻滞侧的激动从左侧经室间隔心肌，较慢地传向右心室。',
     ]
-  if (ms < end)
+  if (ref < BUNDLE_END)
     return [
       slow + '室延迟激动',
       left
@@ -235,7 +235,7 @@ export function replayAt(elapsed: number, clock: Conduction) {
           [ms(condition === 'lbbb' ? LBBB_QS : 193), 1300],
           [normalEnd, 1600],
           [ms(condition === 'lbbb' ? LBBB_R : R_PRIME), 1800],
-          [ms(BUNDLE_END), 1100],
+          [end, 1100],
         ]
   for (const [next, pause] of [...stops, [ms(412), 0]]) {
     const travel = (next - at) / REPLAY_SPEED
