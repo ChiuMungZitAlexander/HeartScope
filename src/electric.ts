@@ -2,8 +2,10 @@ import type { Object3D, Vector3 } from 'three'
 import type { Drawing, Point } from './anatomy.ts'
 import type { Condition } from './conduction.ts'
 import type { BeatState } from './cycle.ts'
+import { referencePaths, type Activation, type PathId } from './network.ts'
 
 type Knot = readonly [x: number, y: number, z: number, activationMs: number]
+type Route = PathId | 'stub'
 interface Sample {
   x: number
   y: number
@@ -11,10 +13,14 @@ interface Sample {
   first: boolean
   last: boolean
   current: Vector3
+  route: Route
+  ref: number
+  style: number
 }
 
 // Hand-fit teaching paths. Knot coordinates use geo.h's oblique frame, in
-// model units (5.97 per mm). The fourth component is arrival time in ms.
+// model units (5.97 per mm). The fourth component locates the point on
+// the reference path. Each model supplies its own physical arrival times.
 // Atrial dotted lines illustrate spread through the atrial myocardium.
 // The paths and the displayed diameters are schematic.
 export const BLOCK_SITE = Object.freeze([640, 650, 12] as const)
@@ -27,7 +33,14 @@ export const AV_NODE = [609, 516, -57] as const
 export function electricalLayers(THREE: Drawing, root: Object3D, point: Point) {
   const layers = new Map<Condition, ReturnType<typeof makeElectric>>()
   let active: ReturnType<typeof makeElectric> | undefined
-  return (condition: Condition, visible: boolean, t: number, move: Point) => {
+  const state = { t: 0 }
+  return (
+    condition: Condition,
+    visible: boolean,
+    t: number,
+    move: Point,
+    activation?: Activation,
+  ) => {
     if (active) active.electric.visible = false
     if (!visible) return
     const route = condition === 'avb' ? 'normal' : condition
@@ -37,7 +50,8 @@ export function electricalLayers(THREE: Drawing, root: Object3D, point: Point) {
       layers.set(route, active)
     }
     active.electric.visible = true
-    active.update({ t }, move)
+    state.t = t
+    active.update(state, move, activation)
   }
 }
 
@@ -84,10 +98,12 @@ export function makeElectric(
     SILENT = 2,
     MYOCARDIUM = 3
   function path(
+    route: Route | readonly [PathId, PathId],
     knots: Knot[],
     diameter: number,
     { style = FIBER, tip = false }: { style?: number; tip?: boolean } = {},
   ) {
+    const join = typeof route === 'string' ? Infinity : referencePaths[route[0]].end
     const nodes = knots.map(([x, y, z]) => new THREE.Vector3(x, y, z))
     const curve = new THREE.CatmullRomCurve3(nodes)
     let distance = 0,
@@ -95,23 +111,42 @@ export function makeElectric(
     const start = samples.length
     for (let i = 1; i < nodes.length; ++i) {
       const count = Math.max(4, Math.ceil(nodes[i - 1].distanceTo(nodes[i]) / 6))
-      for (let j = i === 1 ? 0 : 1; j <= count; ++j) {
-        const t = j / count,
-          u = (i - 1 + t) / (nodes.length - 1)
+      const from = knots[i - 1][3],
+        duration = knots[i][3] - from
+      function append(t: number, ref: number) {
+        const u = (i - 1 + t) / (nodes.length - 1)
         const p = curve.getPoint(u)
-        const ms = style === SILENT ? -1 : knots[i - 1][3] * (1 - t) + knots[i][3] * t
+        const ms = style === SILENT ? -1 : ref
         distance += p.distanceTo(prev)
         const width = diameter * (tip ? 1 - 0.69 * u ** 2 : 1 - 0.1 * u)
         const n = samples.length * 2
         if (n > 2 * start) faces.push(n - 2, n - 1, n, n, n - 1, n + 1)
-        samples.push({ x: p.x, y: p.y, z: p.z, first: n === 2 * start, last: false, current: p })
+        samples.push({
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          first: n === 2 * start,
+          last: false,
+          current: p,
+          route: typeof route === 'string' ? route : route[ref <= join ? 0 : 1],
+          ref,
+          style,
+        })
         attrs.push(-width, ms, distance, style, width, ms, distance, style)
         prev = p
+      }
+      // A change in propagation speed can fall between two fitted knots.
+      // Give the shader an exact boundary vertex on this same curve.
+      const boundary = ((join - from) * count) / duration
+      for (let j = i === 1 ? 0 : 1; j <= count; ++j) {
+        if (j > 0 && j - 1 < boundary && boundary < j) append(boundary / count, join)
+        append(j / count, from + (duration * j) / count)
       }
     }
     samples[samples.length - 1].last = true
   }
   path(
+    'internodal',
     [
       SA,
       [471, 363, 139, 14],
@@ -129,6 +164,7 @@ export function makeElectric(
     { style: ATRIAL },
   )
   path(
+    'interatrial',
     [
       SA,
       [510, 339, 158, 16],
@@ -146,19 +182,20 @@ export function makeElectric(
 
   // The AV node stays illuminated during the delay. Both bundle branches
   // share the distal His landmark and the same activation clock.
-  path([[AV[0], AV[1], AV[2], 126], [632, 530, -12, 143], his], 6.5)
+  path('his', [[AV[0], AV[1], AV[2], 126], [632, 530, -12, 143], his], 6.5)
   const distal: Knot[] = [[647, 689, 13, 176], [656, 741, 12, 184], [616, 813, 23, 195], rv]
   if (rightBlocked) {
-    path([his, [636, 622, 14, 167]], 5.5)
-    path([[645, 678, 13, 175], ...distal], 5.5, { style: SILENT })
+    path('stub', [his, [636, 622, 14, 167]], 5.5)
+    path('rightBundle', [[645, 678, 13, 175], ...distal], 5.5, { style: SILENT })
   } else {
-    path([his, [636, 628, 12, 168], ...distal], 5.5)
+    path('rightBundle', [his, [636, 628, 12, 168], ...distal], 5.5)
   }
   // Interrupt the left trunk before it divides. Neither fascicle nor
   // its downstream Purkinje arborization receives a fast impulse.
   const leftStyle = leftBlocked ? SILENT : FIBER
-  if (leftBlocked) path([his, [642, 579, 28, 162]], 5.5)
+  if (leftBlocked) path('stub', [his, [642, 579, 28, 162]], 5.5)
   path(
+    ['leftBundle', 'leftAnterior'],
     [
       ...(leftBlocked ? [] : [his]),
       bif,
@@ -172,6 +209,7 @@ export function makeElectric(
     { style: leftStyle },
   )
   path(
+    'leftPosterior',
     [
       bif,
       [677, 605, -9, 171],
@@ -185,8 +223,9 @@ export function makeElectric(
   )
 
   // Free-wall, apical and anterior arborization on different depth planes.
-  const rightEnd = (knots: Knot[], d: number) =>
-    path(knots, d, { tip: true, style: rightBlocked ? SILENT : FIBER })
+  const arbor = (id: PathId, style: number) => (knots: Knot[], d: number) =>
+    path(id, knots, d, { tip: true, style })
+  const rightEnd = arbor('rightPurkinje', rightBlocked ? SILENT : FIBER)
   rightEnd(
     [
       rv,
@@ -208,7 +247,7 @@ export function makeElectric(
     4.0,
   )
   rightEnd([ra, [653, 926, -48, 221], [655, 892, -82, 229], [635, 854, -111, 241]], 3.1)
-  const end = (knots: Knot[], d: number) => path(knots, d, { tip: true, style: leftStyle })
+  const end = arbor('leftPurkinje', leftStyle)
   end(
     [lv, [811, 916, -24, 209], lf, [915, 820, -12, 227], [932, 746, 40, 237], [929, 671, 28, 245]],
     4.6,
@@ -234,11 +273,12 @@ export function makeElectric(
     3.8,
   )
   end([lm, [848, 745, 165, 238], [831, 694, 174, 245]], 2.6)
-  end([lp, [850, 811, -115, 214], [897, 777, -87, 224], [911, 703, -96, 238]], 3.6)
-  end([lp, [768, 757, -135, 214], [745, 688, -165, 229], [749, 632, -163, 241]], 3.2)
-  end([lp, [809, 769, -147, 214], [835, 688, -159, 231], [847, 646, -155, 241]], 3.3)
+  const posteriorEnd = arbor('posteriorPurkinje', leftStyle)
+  posteriorEnd([lp, [850, 811, -115, 214], [897, 777, -87, 224], [911, 703, -96, 238]], 3.6)
+  posteriorEnd([lp, [768, 757, -135, 214], [745, 688, -165, 229], [749, 632, -163, 241]], 3.2)
+  posteriorEnd([lp, [809, 769, -147, 214], [835, 688, -159, 231], [847, 646, -155, 241]], 3.3)
 
-  const wave = (knots: Knot[]) => path(knots, 10, { style: MYOCARDIUM })
+  const wave = (knots: Knot[]) => path(['crossing', 'freeWall'], knots, 10, { style: MYOCARDIUM })
   if (rightBlocked) {
     // Transient wavefront samples through the septum and around the anterior
     // and posterior RV walls. These model myocardial spread, not extra fibers.
@@ -330,7 +370,35 @@ export function makeElectric(
   geometry.setIndex(faces)
   geometry.setAttribute('position', position)
   geometry.setAttribute('direction3', tangent)
-  geometry.setAttribute('lineData', new THREE.Float32BufferAttribute(attrs, 4))
+  const lineData = new THREE.Float32BufferAttribute(attrs, 4).setUsage(THREE.DynamicDrawUsage)
+  geometry.setAttribute('lineData', lineData)
+  let previous: Activation | undefined
+  function retime(activation?: Activation) {
+    if (activation === previous) return
+    previous = activation
+    const paths = activation?.paths ?? referencePaths
+    for (let i = 0; i < samples.length; i++) {
+      const { route, ref, style } = samples[i]
+      if (style === SILENT) continue
+      const id = route === 'stub' ? 'his' : route
+      const base = referencePaths[id]
+      const transit = paths[id]
+      let ms = -1
+      if (transit) {
+        // A short proximal stub conducts up to the marker only.
+        const u = (ref - base.start) / (base.end - base.start)
+        ms =
+          route === 'stub'
+            ? (activation?.qrsStart ?? base.end) + (ref - base.end)
+            : transit.start + u * (transit.end - transit.start)
+      }
+      for (let j = 2 * i; j < 2 * i + 2; j++) {
+        lineData.setY(j, ms)
+        lineData.setW(j, transit ? style : SILENT)
+      }
+    }
+    lineData.needsUpdate = true
+  }
   const time = { value: 0 }
   const mat = new THREE.ShaderMaterial({
     uniforms: { ms: time },
@@ -497,10 +565,22 @@ export function makeElectric(
     return x * x * (3 - 2 * x)
   }
   const diff = new THREE.Vector3()
-  function update(s: Pick<BeatState, 't'>, move = point) {
+  function update(s: Pick<BeatState, 't'>, move = point, activation?: Activation) {
+    retime(activation)
     const t = (time.value = s.t)
-    sa(move, 1 - ramp(5, 62, t) + ramp(790, 800, t))
-    av(move, ramp(71, 82, t) * (1 - ramp(127, 158, t)))
+    const rr = activation?.rr ?? 800
+    const paths = activation?.paths ?? referencePaths
+    const incoming = paths.internodal,
+      outgoing = paths.his
+    sa(move, 1 - ramp(5, 62, t) + ramp(rr - 10, rr, t))
+    let power = 0
+    if (incoming && outgoing) {
+      const rise = ramp(incoming.end - 7, incoming.end + 4, t)
+      const scale =
+        (outgoing.end - outgoing.start) / (referencePaths.his.end - referencePaths.his.start)
+      power = rise * (1 - ramp(outgoing.start + scale, outgoing.end - 2 * scale, t))
+    }
+    av(move, power)
     if (marker && blockSite) marker.position.copy(move(...blockSite))
     for (const p of samples) p.current = move(p.x, p.y, p.z)
     for (let i = 0; i < samples.length; i++) {
