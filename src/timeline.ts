@@ -1,7 +1,14 @@
-import type { Conduction, Example } from './conduction.ts'
+import type { ComparisonClock } from './conduction.ts'
 import { phases } from './cycle.ts'
 import { LEADS, QRS_START, NORMAL_END, BUNDLE_END } from './leads.ts'
-import { traceBoxes, feature, keyLeads, sideDetail, lesson } from './comparison.ts'
+import {
+  traceBoxes,
+  feature,
+  keyLeads,
+  sideDetail,
+  traceHighlight,
+  hasBundleBlock,
+} from './comparison.ts'
 import { signals, wrap, sampleAt } from './signal.ts'
 
 import { $, setText as text, context2d } from './dom.ts'
@@ -73,9 +80,10 @@ export function timeline(api: TimelineControls) {
   })
   const tooltip = $('tooltip'),
     badge = $('measurement')
-  let clock: Conduction, normal: Signals, blocked: Signals
-  let example: Example = 'rbbb'
-  const leads = () => keyLeads(example)
+  let clock: ComparisonClock, normal: Signals, blocked: Signals
+  let highlight: ReturnType<typeof traceHighlight>
+  const leads = () => keyLeads(clock.condition)
+  const peerName = () => (clock.free ? '实验' : '阻滞')
   let scene: Scene = 'normal',
     mode = 'fixed',
     layout: Layout = 'grid',
@@ -104,22 +112,13 @@ export function timeline(api: TimelineControls) {
   function reading(lead: number, time: number, digits = 2) {
     const n = format(normal.read(lead, time), digits),
       r = format(blocked.read(lead, time), digits)
-    return (comparing() ? '正常 ' + n + '　阻滞 ' + r : scene === 'blocked' ? r : n) + ' mV'
+    return (
+      (comparing() ? '正常 ' + n + '　' + peerName() + ' ' + r : scene === 'blocked' ? r : n) +
+      ' mV'
+    )
   }
-  function setScene(next: Scene, model: Conduction) {
+  function setScene(next: Scene, model: ComparisonClock) {
     scene = next
-    example = model.condition
-    $('keyLayout').title = leads()
-      .map((i) => LEADS[i])
-      .join('、')
-    const special = $('featureKey')
-    special.textContent = example === 'avb' ? 'PR' : example === 'lbbb' ? '宽 R' : 'R′'
-    special.title =
-      example === 'avb'
-        ? 'II 导联的 PR 间期延长'
-        : example === 'lbbb'
-          ? 'V6 的宽 R 峰'
-          : 'V1 的末段 R′ 峰'
     resetClock(model)
     measuring(false)
   }
@@ -194,9 +193,8 @@ export function timeline(api: TimelineControls) {
     (b) =>
       (b.onclick = () => {
         if (b.id !== 'featureKey') return jump(Number(b.dataset.wave))
-        const [lead, , , time] = lesson(clock).primary
-        choose(lead)
-        api.seekInBeat(time)
+        if (highlight.lead !== undefined) choose(highlight.lead)
+        api.seekInBeat(highlight.time)
       }),
   )
   $('focus').onclick = () => focus(!focused)
@@ -219,15 +217,24 @@ export function timeline(api: TimelineControls) {
   }
   choose(selected)
   setLayout('grid')
-  function resetClock(newClock: Conduction) {
+  function resetClock(newClock: ComparisonClock) {
+    const followPrimary = clock && selected === leads()[0]
     if (clock?.baseline !== newClock.baseline) normal = signals(newClock.baseline)
+    if (clock !== newClock) blocked = signals(newClock)
     clock = newClock
-    blocked = signals(clock)
+    const keys = leads()
+    if (layout === 'key' && (followPrimary || !keys.includes(selected))) choose(keys[0])
+    $('keyLayout').title = keys.map((i) => LEADS[i]).join('、')
+    highlight = traceHighlight(clock)
+    text('bandKey', highlight.legend)
+    text('featureKey', highlight.button)
+    $('featureKey').title = highlight.title
     lastPhase = -1
     drag = tap = null
-    const timing = scene !== 'normal' && example === 'avb' ? clock : clock.baseline
+    const timing = scene === 'normal' ? clock.baseline : clock
     for (let i = 0; i < stops.length; i++)
-      stops[i].title = phases[i][1] + ' · ' + Math.round(timing.fromRef(phases[i][3])) + ' ms'
+      stops[i].title =
+        phases[i][1] + ' · ' + Math.round(timing.mechanicalTime(phases[i][3])) + ' ms'
     $('rr').textContent = String(Math.round(clock.rr))
     plot.setAttribute('aria-valuemax', String(Math.round(clock.rr)))
     hold = null
@@ -235,12 +242,13 @@ export function timeline(api: TimelineControls) {
     redraw()
   }
   function detail(s: BeatState, time: number) {
-    const phase = example === 'lbbb' && s.rv ? s.rv.phase : s.phase
+    const timing = scene === 'normal' ? clock.baseline : clock
+    const phase = timing.condition === 'lbbb' && s.rv ? s.rv.phase : s.phase
     const phaseKey = s.phase * 10 + (s.rv?.phase ?? 0)
     if (lastPhase !== phaseKey) {
       lastPhase = phaseKey
       const [, title, detail] = phases[phase]
-      const [name, explain] = sideDetail(s, example) ?? [title, detail]
+      const [name, explain] = sideDetail(s, timing.condition) ?? [title, detail]
       text('phase', name)
       text('explain', explain)
       $('miniPhaseText').textContent = name
@@ -255,27 +263,31 @@ export function timeline(api: TimelineControls) {
       text(id, open ? '开放' : '关闭')
     }
     const local = wrap(time, clock.rr)
-    const ref = (scene === 'normal' ? clock.baseline : clock).toRef(local)
-    const bundle = scene !== 'normal' && example !== 'avb'
+    const ref = timing.toRef(local)
+    const beforeP = local < timing.activation.pStart
+    const bundle = hasBundleBlock(timing.condition)
     const stop = bundle ? BUNDLE_END : NORMAL_END
     const startT = bundle ? 339 : 272
     const waves: Record<string, boolean> = {
-      '49': ref < 104,
+      '49': !beforeP && ref < 104,
       '193': ref >= QRS_START && ref < stop,
-      feature: local >= clock.normalEnd && local < clock.end,
+      feature: clock.free
+        ? Math.abs(local - highlight.start) < 0.5
+        : local >= highlight.start && local < highlight.end,
       '412': ref >= startT && ref < 512,
     }
     for (const b of waveButtons) {
       b.classList.toggle('active', waves[b.dataset.wave ?? ''])
     }
-    const cue =
-      ref < 104
+    const cue = beforeP
+      ? '窦房结放电后　等待心房激动'
+      : ref < 104
         ? 'P 波　心房去极化'
         : ref < QRS_START
           ? 'PR 段　房室传导'
           : ref < stop
-            ? ref >= NORMAL_END
-              ? 'QRS 末段　' + (example === 'lbbb' ? '左' : '右') + '室延迟激动'
+            ? !clock.free && ref >= NORMAL_END
+              ? 'QRS 末段　' + (timing.condition === 'lbbb' ? '左' : '右') + '室延迟激动'
               : 'QRS　心室去极化'
             : ref < startT
               ? 'ST 段'
@@ -355,7 +367,7 @@ export function timeline(api: TimelineControls) {
       bg.font = '600 ' + (cw < 275 ? 12 : 15) + 'px ' + font
       bg.fillText(LEADS[lead], x0 + (x - x0) * 0.5, mid - 3)
       bg.font = '500 ' + (cw < 275 ? 10 : 11) + 'px ' + font
-      bg.fillText(box.blocked ? '阻滞' : '正常', x0 + (x - x0) * 0.5, mid + 12)
+      bg.fillText(box.blocked ? peerName() : '正常', x0 + (x - x0) * 0.5, mid + 12)
       if (layout === 'single' && cw > 450 && bh > 110) {
         bg.fillStyle = '#9fb6ce'
         bg.font = '11px ' + font
@@ -399,9 +411,8 @@ export function timeline(api: TimelineControls) {
     bg.stroke()
     if (volume || box.overlay) bg.setLineDash([])
   }
-  function terminalBand(box: TraceBox) {
-    if (scene === 'normal') return
-    const { normalEnd: a, end: b } = clock
+  function drawBand(box: TraceBox) {
+    const { start: a, end: b } = highlight
     const { rr } = clock
     for (let origin = start - wrap(start, rr); origin < start + span; origin += rr) {
       const x = clamp(xAt(box, origin + a), box.x, box.end)
@@ -416,8 +427,8 @@ export function timeline(api: TimelineControls) {
     }
   }
   function featureLabel(box: TraceBox) {
-    if (!box.blocked || box.h < 48 || !['key', 'single'].includes(layout)) return
-    const f = feature(box.lead, example)
+    if (clock.free || !box.blocked || box.h < 48 || !['key', 'single'].includes(layout)) return
+    const f = feature(box.lead, clock.condition)
     if (!f || (clock.rr * box.w) / span < 150) return
     const [label, t] = f
     const { rr } = clock
@@ -465,7 +476,7 @@ export function timeline(api: TimelineControls) {
     }
   }
   function paint() {
-    boxes = traceBoxes(layout, w, h, selected, scene, example)
+    boxes = traceBoxes(layout, w, h, selected, scene, clock.condition, clock.free)
     bg.clearRect(0, 0, w, h)
     const major =
       [200, 500, 1000, 2000, 5000, 10000].find((step) => (boxes[0].w * step) / span >= 36) || 10000
@@ -481,7 +492,7 @@ export function timeline(api: TimelineControls) {
       comparing()
         ? boxes[0].stacked
           ? '双行同步'
-          : '实线正常 · 虚线阻滞'
+          : '实线正常 · 虚线' + peerName()
         : layout === 'key'
           ? '重点导联'
           : layout === 'grid'
@@ -494,12 +505,14 @@ export function timeline(api: TimelineControls) {
       'scaleText',
       '大格 ' + (major >= 1000 ? major / 1000 + ' s' : major + ' ms') + ' × ' + vertical + ' mV',
     )
+    // The experimental band may belong to the overlaid row. Paint all
+    // backgrounds before either trace so the normal line keeps its contrast.
     for (const b of boxes) {
-      if (!b.overlay) {
-        grid(b, major, vertical)
-        terminalBand(b)
-        if (vol && b.lead === selected) wave(b, 12)
-      }
+      if (!b.overlay) grid(b, major, vertical)
+      if (b.shade) drawBand(b)
+    }
+    for (const b of boxes) {
+      if (!b.overlay && vol && b.lead === selected) wave(b, 12)
       wave(b, b.lead)
       landmarks(b)
       featureLabel(b)
@@ -543,7 +556,7 @@ export function timeline(api: TimelineControls) {
       }
     }
   }
-  function draw(s: BeatState, time: number, modelClock: Conduction, playing: boolean) {
+  function draw(s: BeatState, time: number, modelClock: ComparisonClock, playing: boolean) {
     if (modelClock !== clock) resetClock(modelClock)
     detail(s, time)
     if (!plot.clientWidth || !plot.clientHeight) return
@@ -577,7 +590,7 @@ export function timeline(api: TimelineControls) {
     const diff = (data: Signals) =>
       format(Math.abs(data.read(selected, b) - data.read(selected, a)), 3)
     const values = comparing()
-      ? '正常 ' + diff(normal) + '  阻滞 ' + diff(blocked)
+      ? '正常 ' + diff(normal) + '  ' + peerName() + ' ' + diff(blocked)
       : diff(scene === 'blocked' ? blocked : normal)
     $('measurementText').textContent =
       LEADS[selected] + '   Δt ' + Math.round(Math.abs(b - a)) + ' ms    ΔV ' + values + ' mV'

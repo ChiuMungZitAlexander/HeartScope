@@ -1,7 +1,7 @@
 // The two cases use exactly the same scale. In a compact 12-lead view draw
 // both signals on each axis, in a detail view give each signal its own row.
 import { layoutBoxes, type GridLayout } from './signal.ts'
-import type { Conduction, Example } from './conduction.ts'
+import type { ComparisonClock, Condition, Conduction, Example } from './conduction.ts'
 import type { BeatState } from './cycle.ts'
 import { QRS_START, NORMAL_END, BUNDLE_END, R_PRIME, LBBB_QS, LBBB_R } from './leads.ts'
 
@@ -12,7 +12,9 @@ type Explanation = [title: string, description: string]
 
 const bundleLeads = [6, 0, 11] // V1, I, V6
 const avLeads = [1, 0, 6] // II, I, V1
-export const keyLeads = (condition: Example) => (condition === 'avb' ? avLeads : bundleLeads)
+export const hasBundleBlock = (condition: Condition) => condition === 'rbbb' || condition === 'lbbb'
+export const keyLeads = (condition: Condition) =>
+  hasBundleBlock(condition) ? bundleLeads : avLeads
 
 export function traceBoxes(
   layout: Layout,
@@ -20,7 +22,8 @@ export function traceBoxes(
   h: number,
   selected: number,
   scene: Scene,
-  condition: Example,
+  condition: Condition,
+  free = false,
 ) {
   const leads = keyLeads(condition)
   const both = scene === 'compare'
@@ -53,11 +56,15 @@ export function traceBoxes(
   return cases.flatMap((blocked, i) =>
     base.map((box) => {
       const y = stacked ? i * height : 0
+      const overlay = both && !stacked && blocked
       return {
         ...box,
         blocked,
         stacked,
-        overlay: both && !stacked && blocked,
+        overlay,
+        // Lessons shade the shared difference once per row. In a free
+        // experiment only the experimental trace owns a QRS interval.
+        shade: free ? blocked : scene !== 'normal' && !overlay,
         y: box.y + y,
         mid: box.mid + y,
       }
@@ -89,6 +96,39 @@ export function lesson(clock: Conduction) {
   const findings = rows[condition]
   const primary = findings[condition === 'rbbb' ? 0 : 1]
   return { findings, primary }
+}
+
+// The shaded interval and jump target always refer to the current beat.
+// Experimental QRS boundaries come directly from the activated network.
+export function traceHighlight(clock: ComparisonClock) {
+  if (clock.free) {
+    const { qrsStart: start, qrsEnd: end } = clock.activation
+    return {
+      start,
+      end,
+      legend: '实验 QRS ' + Math.round(end - start) + ' ms',
+      button: '起点',
+      title: '定位实验侧 QRS 起点',
+      time: start,
+      lead: undefined,
+    }
+  }
+  const { condition, interval, normalEnd: start, end } = clock
+  const [lead, , , time] = lesson(clock).primary
+  const [button, title] = {
+    avb: ['PR', 'II 导联的 PR 间期延长'],
+    lbbb: ['宽 R', 'V6 的宽 R 峰'],
+    rbbb: ['R′', 'V1 的末段 R′ 峰'],
+  }[condition]
+  return {
+    start,
+    end,
+    legend: interval + ' 延长 ' + Math.round(end - start) + ' ms',
+    button,
+    title,
+    lead,
+    time,
+  }
 }
 
 export function comparisonMoment(ms: number, clock: Conduction): Explanation {
@@ -173,9 +213,9 @@ export function comparisonMoment(ms: number, clock: Conduction): Explanation {
 
 export function feature(
   lead: number,
-  condition: Example,
+  condition: Condition,
 ): [label: string, ref: number] | undefined {
-  if (condition === 'avb') return
+  if (!hasBundleBlock(condition)) return
   if (condition === 'lbbb') {
     if (lead === 6) return ['QS', LBBB_QS]
     if ([0, 4, 10, 11].includes(lead)) return ['宽 R', LBBB_R]
@@ -188,8 +228,8 @@ export function feature(
 
 // The transport follows the earlier ventricle. Avoid describing bilateral
 // ejection while the two outflow valves disagree.
-export function sideDetail(s: BeatState, condition: Example): Explanation | null {
-  if (!s.rv) return null
+export function sideDetail(s: BeatState, condition: Condition): Explanation | null {
+  if (!s.rv || !hasBundleBlock(condition)) return null
   const left = condition === 'lbbb'
   const [fast, slow] = left ? [s.rv, s] : [s, s.rv]
   const [first, last, inlet, otherInlet, outlet, otherOutlet] = left
