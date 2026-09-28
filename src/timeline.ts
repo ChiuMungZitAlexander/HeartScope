@@ -9,7 +9,7 @@ import {
   traceHighlight,
   hasBundleBlock,
 } from './comparison.ts'
-import { signals, wrap, sampleAt } from './signal.ts'
+import { signals, wrap, sampleAt, sequenceActivity, sequenceLabels } from './signal.ts'
 
 import { $, setText as text, context2d } from './dom.ts'
 import type { BeatState } from './cycle.ts'
@@ -104,7 +104,10 @@ export function timeline(api: TimelineControls) {
     caliper: Caliper | null = null,
     drag: Drag | null = null,
     tap: Tap | null = null
-  const remembered = { key: 'beat', grid: 'beat', list: '2500', single: 'beat' }
+  const regular = { key: 'beat', grid: 'beat', list: '2500', single: 'beat' }
+  const groupOption = $('windowSize').querySelector<HTMLOptionElement>('option[value="group"]')!
+  let remembered = regular
+  let displaySpan = 800
   for (const [i, name] of LEADS.entries()) $('lead').add(new Option(name, String(i)))
   const comparing = () => scene === 'compare'
   const series = (box: TraceBox) => (box.blocked ? blocked : normal)
@@ -170,10 +173,10 @@ export function timeline(api: TimelineControls) {
     windowChanged()
   }
   function showKey(i: number) {
-    setLayout('key')
+    setLayout(clock.sequence ? 'single' : 'key')
     choose(i)
     $('mode').value = mode = 'fixed'
-    $('windowSize').value = 'beat'
+    $('windowSize').value = clock.sequence ? 'group' : 'beat'
     windowChanged()
   }
   function focus(on: boolean) {
@@ -221,7 +224,15 @@ export function timeline(api: TimelineControls) {
     const followPrimary = clock && selected === leads()[0]
     if (clock?.baseline !== newClock.baseline) normal = signals(newClock.baseline)
     if (clock !== newClock) blocked = signals(newClock)
+    if (clock?.sequence?.kind !== newClock.sequence?.kind) {
+      remembered = newClock.sequence
+        ? { key: 'group', grid: 'group', list: 'group', single: 'group' }
+        : regular
+      $('windowSize').value = remembered[layout]
+    }
     clock = newClock
+    groupOption.hidden = groupOption.disabled = !clock.sequence
+    displaySpan = clock.sequence?.span ?? clock.rr
     const keys = leads()
     if (layout === 'key' && (followPrimary || !keys.includes(selected))) choose(keys[0])
     $('keyLayout').title = keys.map((i) => LEADS[i]).join('、')
@@ -231,30 +242,41 @@ export function timeline(api: TimelineControls) {
     $('featureKey').title = highlight.title
     lastPhase = -1
     drag = tap = null
-    const timing = scene === 'normal' ? clock.baseline : clock
-    for (let i = 0; i < stops.length; i++)
-      stops[i].title =
-        phases[i][1] + ' · ' + Math.round(timing.mechanicalTime(phases[i][3])) + ' ms'
-    $('rr').textContent = String(Math.round(clock.rr))
-    plot.setAttribute('aria-valuemax', String(Math.round(clock.rr)))
+    if (!clock.sequence) stopTitles(0)
+    $('rr').textContent = String(Math.round(displaySpan))
+    plot.setAttribute('aria-valuemax', String(Math.round(displaySpan)))
     hold = null
     clearMeasure()
     redraw()
   }
+  function stopTitles(time: number) {
+    const timing = scene === 'normal' ? clock.baseline : clock
+    for (let i = 0; i < stops.length; i++) {
+      const [, title, , ref] = phases[i]
+      const at = timing.sequence
+        ? timing.sequence.jump(time, ref, true)
+        : time - wrap(time, timing.rr) + timing.mechanicalTime(ref)
+      const label = title + ' · ' + Math.round(wrap(at, displaySpan)) + ' ms'
+      if (stops[i].title !== label) stops[i].title = label
+    }
+  }
   function detail(s: BeatState, time: number) {
     const timing = scene === 'normal' ? clock.baseline : clock
     const phase = timing.condition === 'lbbb' && s.rv ? s.rv.phase : s.phase
-    const phaseKey = s.phase * 10 + (s.rv?.phase ?? 0)
+    const atrium = timing.sequence && phase >= 2 ? clock.baseline.state(time).phase : -1
+    const overlap = atrium === 0 || atrium === 1
+    const phaseKey = s.phase * 10 + (s.rv?.phase ?? 0) + (overlap ? 100 * (atrium + 1) : 0)
     if (lastPhase !== phaseKey) {
       lastPhase = phaseKey
       const [, title, detail] = phases[phase]
       const [name, explain] = sideDetail(s, timing.condition) ?? [title, detail]
       text('phase', name)
-      text('explain', explain)
+      text('explain', overlap ? explain + '此时也有' + phases[atrium][1] + '。' : explain)
       $('miniPhaseText').textContent = name
       stops.forEach((b, i) => {
-        b.classList.toggle('current', i === phase)
-        b.setAttribute('aria-current', i === phase ? 'step' : 'false')
+        const active = i === phase || (overlap && i === atrium)
+        b.classList.toggle('current', active)
+        b.setAttribute('aria-current', active ? 'step' : 'false')
       })
     }
     for (const id of ['av', 'sl'] as const) {
@@ -262,23 +284,38 @@ export function timeline(api: TimelineControls) {
       $(id).classList.toggle('open', open)
       text(id, open ? '开放' : '关闭')
     }
+    if (clock.sequence) stopTitles(time)
+    const { p, qrs, t, feature, cue } = activity(time)
+    const waves: Record<string, boolean> = { '49': p, '193': qrs, '412': t, feature }
+    for (const b of waveButtons) b.classList.toggle('active', waves[b.dataset.wave ?? ''])
+    text('electrical', cue)
+    const ms = Math.round(wrap(time, displaySpan))
+    text('ms', String(ms))
+    text('elapsed', ms + ' ms')
+    text('voltage', reading(selected, time))
+    plot.setAttribute('aria-valuenow', String(ms))
+    plot.setAttribute(
+      'aria-valuetext',
+      LEADS[selected] +
+        ' 导联，' +
+        ms +
+        ' 毫秒，' +
+        reading(selected, time) +
+        '，' +
+        $('phase').textContent +
+        '，' +
+        cue,
+    )
+  }
+  function activity(time: number) {
+    const timing = scene === 'normal' ? clock.baseline : clock
+    if (timing.sequence) return sequenceActivity(timing.sequence, time)
     const local = wrap(time, clock.rr)
     const ref = timing.toRef(local)
     const beforeP = local < timing.activation.pStart
     const bundle = hasBundleBlock(timing.condition)
     const stop = bundle ? BUNDLE_END : NORMAL_END
     const startT = bundle ? 339 : 272
-    const waves: Record<string, boolean> = {
-      '49': !beforeP && ref < 104,
-      '193': ref >= QRS_START && ref < stop,
-      feature: clock.free
-        ? Math.abs(local - highlight.start) < 0.5
-        : local >= highlight.start && local < highlight.end,
-      '412': ref >= startT && ref < 512,
-    }
-    for (const b of waveButtons) {
-      b.classList.toggle('active', waves[b.dataset.wave ?? ''])
-    }
     const cue = beforeP
       ? '窦房结放电后　等待心房激动'
       : ref < 104
@@ -294,22 +331,17 @@ export function timeline(api: TimelineControls) {
               : ref < 512
                 ? 'T 波　心室复极'
                 : 'TP 段　舒张间期'
-    text('electrical', cue)
-    const ms = Math.round(local)
-    text('ms', String(ms))
-    text('elapsed', ms + ' ms')
-    text('voltage', reading(selected, time))
-    plot.setAttribute('aria-valuenow', String(ms))
-    plot.setAttribute(
-      'aria-valuetext',
-      LEADS[selected] +
-        ' 导联，' +
-        ms +
-        ' 毫秒，' +
-        reading(selected, time) +
-        '，' +
-        $('phase').textContent,
-    )
+    return {
+      p: !beforeP && ref < 104,
+      qrs: ref >= QRS_START && ref < stop,
+      t: ref >= startT && ref < 512,
+      feature:
+        scene !== 'normal' &&
+        (clock.free
+          ? Math.abs(local - highlight.start) < 0.5
+          : local >= highlight.start && local < highlight.end),
+      cue,
+    }
   }
   const voltageY = (box: TraceBox, v: number) => box.mid - v * box.h * 0.335
   const xAt = (box: TraceBox, t: number) => box.x + ((t - start) * box.w) / span
@@ -398,11 +430,11 @@ export function timeline(api: TimelineControls) {
     bg.beginPath()
     const baseline = volume ? y + bh * 0.82 : box.mid
     const gain = volume ? bh * 0.61 : bh * 0.335
-    const step = clock.rr / data.count
+    const { step } = data
     // Plot every sample including local extrema, even when several fall in one pixel.
     bg.moveTo(x, baseline - gain * data.read(channel, start))
-    const a = data.channels[channel],
-      frac = wrap(start, clock.rr) / step
+    const a = data.cache(start, span)[channel],
+      frac = wrap(start, data.rr) / step
     let n = Math.floor(frac) + 1
     const stop = span / step + frac,
       factor = (bw * step) / span
@@ -411,19 +443,26 @@ export function timeline(api: TimelineControls) {
     bg.stroke()
     if (volume || box.overlay) bg.setLineDash([])
   }
-  function drawBand(box: TraceBox) {
-    const { start: a, end: b } = highlight
-    const { rr } = clock
-    for (let origin = start - wrap(start, rr); origin < start + span; origin += rr) {
-      const x = clamp(xAt(box, origin + a), box.x, box.end)
-      const end = clamp(xAt(box, origin + b), box.x, box.end)
-      if (end <= x) continue
-      bg.fillStyle = '#f6ad5525'
-      bg.fillRect(x, box.y + 1, end - x, box.h - 1)
-      if (end - x < 14) continue
-      bg.strokeStyle = '#ffb37055'
-      bg.lineWidth = 0.85
-      for (const px of [x, end]) line(bg, px, box.y + 1, px, box.y + box.h)
+  function drawBand(box: TraceBox, a: number, b: number) {
+    const x = clamp(xAt(box, a), box.x, box.end)
+    const end = clamp(xAt(box, b), box.x, box.end)
+    if (end <= x) return
+    bg.fillStyle = '#f6ad5525'
+    bg.fillRect(x, box.y + 1, end - x, box.h - 1)
+    if (end - x < 14) return
+    bg.strokeStyle = '#ffb37055'
+    bg.lineWidth = 0.85
+    for (const px of [x, end]) line(bg, px, box.y + 1, px, box.y + box.h)
+  }
+  function markSequence(box: TraceBox, labels: ReturnType<typeof sequenceLabels>) {
+    if (box.h < 34 || (!['single', 'key'].includes(layout) && box.lead !== selected)) return
+    bg.font = '600 11px ' + font
+    bg.textAlign = 'center'
+    for (const label of labels) {
+      const x = box.x + label.x
+      const y = box.y + (label.qrs ? box.h - 4 : 12)
+      bg.fillStyle = label.dropped ? '#ffd29a' : label.qrs ? '#ffc893' : '#d3dfef'
+      bg.fillText(label.text, x, y, label.width)
     }
   }
   function featureLabel(box: TraceBox) {
@@ -505,17 +544,30 @@ export function timeline(api: TimelineControls) {
       'scaleText',
       '大格 ' + (major >= 1000 ? major / 1000 + ' s' : major + ' ms') + ' × ' + vertical + ' mV',
     )
+    // Include P peaks just outside the viewport when part of their shaded
+    // interval remains visible. All lead columns share one physical window.
+    const events = clock.sequence?.events(start - 104, start + span + 104)
+    const labels = events && sequenceLabels(events, start, span, boxes[0].w, clock.rr)
     // The experimental band may belong to the overlaid row. Paint all
     // backgrounds before either trace so the normal line keeps its contrast.
     for (const b of boxes) {
       if (!b.overlay) grid(b, major, vertical)
-      if (b.shade) drawBand(b)
+      if (events) {
+        if (b.blocked) for (const e of events) if (e.dropped) drawBand(b, e.start, e.end)
+      } else if (b.shade) {
+        const { rr } = clock
+        for (let origin = start - wrap(start, rr); origin < start + span; origin += rr)
+          drawBand(b, origin + highlight.start, origin + highlight.end)
+      }
     }
     for (const b of boxes) {
       if (!b.overlay && vol && b.lead === selected) wave(b, 12)
       wave(b, b.lead)
-      landmarks(b)
-      featureLabel(b)
+      if (b.blocked && labels) markSequence(b, labels)
+      else {
+        landmarks(b)
+        featureLabel(b)
+      }
     }
     dirty = false
   }
@@ -561,7 +613,8 @@ export function timeline(api: TimelineControls) {
     detail(s, time)
     if (!plot.clientWidth || !plot.clientHeight) return
     if (w !== plot.clientWidth || h !== plot.clientHeight) size()
-    span = remembered[layout] === 'beat' ? clock.rr : Number(remembered[layout])
+    const window = remembered[layout]
+    span = window === 'group' ? displaySpan : window === 'beat' ? clock.rr : Number(window)
     let origin = time - wrap(time, span)
     if (mode === 'scroll') {
       if (playing || hold === null || time < hold || time >= hold + span) hold = time - span * 0.86
@@ -656,7 +709,7 @@ export function timeline(api: TimelineControls) {
     }
     const t = sampleAt(b, x, start, span)
     tooltip.textContent =
-      LEADS[b.lead] + '   ' + Math.round(wrap(t, clock.rr)) + ' ms   ' + reading(b.lead, t, 3)
+      LEADS[b.lead] + '   ' + Math.round(wrap(t, displaySpan)) + ' ms   ' + reading(b.lead, t, 3)
     tooltip.hidden = false
     tooltip.style.left = clamp(x + 13, 0, w - tooltip.offsetWidth) + 'px'
     tooltip.style.top = (y > 42 ? y - 37 : y + 13) + 'px'

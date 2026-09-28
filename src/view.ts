@@ -1,7 +1,7 @@
 import * as T from 'three'
-import { AV_NODE, BLOCK_SITE, LEFT_BLOCK_SITE, SA_NODE } from './electric.ts'
+import { AV_NODE, BLOCK_SITE, HIS_SITE, LEFT_BLOCK_SITE, SA_NODE } from './electric.ts'
 import { $, context2d } from './dom.ts'
-import { LBBB_R, R_PRIME } from './leads.ts'
+import { LBBB_R, QRS_START, R_PRIME } from './leads.ts'
 import type { Coordinates, LayerOptions, Project } from './anatomy.ts'
 import type { Rhythm } from './rhythm.ts'
 import type { Transit } from './network.ts'
@@ -220,8 +220,17 @@ interface HitBox {
 
 // Each label jumps on its own heart's physical clock. A conducting branch
 // follows its path. A block marker points to the associated ECG finding.
-function landmarks(clock: Rhythm) {
-  const { condition, activation, fromRef: at } = clock
+export function landmarks(clock: Rhythm, time = 0) {
+  const { condition, sequence, fromRef: at } = clock
+  const frame = sequence?.frame(time)
+  const activation = frame?.activation ?? clock.activation
+  const atrialOrigin = frame ? time - frame.atrialMs : 0
+  const ventricularOrigin =
+    sequence && condition === 'complete'
+      ? sequence.jump(time, QRS_START) - activation.qrsStart
+      : atrialOrigin
+  const mechanical = (ref: number) =>
+    sequence ? sequence.jump(time, ref, true) : clock.mechanicalTime(ref)
   const { paths } = activation
   const along = (span: Transit, fraction: number) => span.start + (span.end - span.start) * fraction
   function lateTime(peak: number) {
@@ -230,46 +239,79 @@ function landmarks(clock: Rhythm) {
     return wall && (time < wall.start || time > wall.end) ? along(wall, 0.5) : time
   }
   const chambers: Annotation[] = [
-    ['右心房', 'RA', [475, 405, 18], 0, along(paths.internodal, 0.5)],
-    ['左心房', 'LA', [875, 431, -45], 1, along(paths.interatrial, 0.83)],
-    [
-      '右心室',
-      'RV',
-      [527, 699, 84, 1],
-      0,
-      paths.rightPurkinje ? along(paths.rightPurkinje, 0.25) : lateTime(R_PRIME),
-    ],
-    [
-      '左心室',
-      'LV',
-      [831, 707, 48, 2],
-      1,
-      paths.leftPurkinje ? along(paths.leftPurkinje, 0.25) : lateTime(LBBB_R),
-    ],
+    ['右心房', 'RA', [475, 405, 18], 0, atrialOrigin + along(paths.internodal, 0.5)],
+    ['左心房', 'LA', [875, 431, -45], 1, atrialOrigin + along(paths.interatrial, 0.83)],
   ]
+  if (!frame?.dropped)
+    chambers.push(
+      [
+        '右心室',
+        'RV',
+        [527, 699, 84, 1],
+        0,
+        paths.rightPurkinje
+          ? ventricularOrigin + along(paths.rightPurkinje, 0.25)
+          : lateTime(R_PRIME),
+      ],
+      [
+        '左心室',
+        'LV',
+        [831, 707, 48, 2],
+        1,
+        paths.leftPurkinje ? ventricularOrigin + along(paths.leftPurkinje, 0.25) : lateTime(LBBB_R),
+      ],
+    )
   const valves: Annotation[] = [
-    ['三尖瓣', 'TV', [518, 540, -56, 1], 0, clock.mechanicalTime(622)],
-    ['二尖瓣', 'MV', [815, 516, -86, 2], 1, clock.mechanicalTime(622)],
-    ['肺动脉瓣', 'PV', [648, 552, 244, 3], 0, clock.mechanicalTime(324)],
-    ['主动脉瓣', 'AV', [688, 506, 78, 3], 1, clock.mechanicalTime(324)],
+    ['三尖瓣', 'TV', [518, 540, -56, 1], 0, mechanical(622)],
+    ['二尖瓣', 'MV', [815, 516, -86, 2], 1, mechanical(622)],
+    ['肺动脉瓣', 'PV', [648, 552, 244, 3], 0, mechanical(324)],
+    ['主动脉瓣', 'AV', [688, 506, 78, 3], 1, mechanical(324)],
   ]
+  const avBlocked = condition === 'complete' || (frame?.dropped && condition === 'mobitz1')
   const nodes: Annotation[] = [
-    ['窦房结', 'SA', SA_NODE, 2, 4],
-    ['房室结', 'AV', AV_NODE, 2, along(activation.nodes.av, 0.75), 'av'],
+    ['窦房结', 'SA', SA_NODE, 2, atrialOrigin + 4],
+    [
+      avBlocked ? '房室阻断' : '房室结',
+      'AV',
+      AV_NODE,
+      avBlocked ? 3 : 2,
+      atrialOrigin + along(activation.nodes.av, 0.75),
+      'av',
+    ],
   ]
   const branches: Annotation[] = [
     paths.rightBundle
-      ? ['右束支', 'RBB', BLOCK_SITE, 2, along(paths.rightBundle, 0.25), 'rightBundle']
+      ? [
+          condition === 'irbbb' ? '右束支延迟' : '右束支',
+          'RBB',
+          BLOCK_SITE,
+          2,
+          ventricularOrigin + along(paths.rightBundle, 0.25),
+          'rightBundle',
+        ]
       : ['阻滞点', 'RBB', BLOCK_SITE, 3, lateTime(R_PRIME), 'freeWall'],
     paths.leftBundle
-      ? ['左束支', 'LBB', LEFT_BLOCK_SITE, 2, along(paths.leftBundle, 2 / 3), 'leftBundle']
+      ? [
+          condition === 'ilbbb' ? '左束支延迟' : '左束支',
+          'LBB',
+          LEFT_BLOCK_SITE,
+          2,
+          ventricularOrigin + along(paths.leftBundle, 2 / 3),
+          'leftBundle',
+        ]
       : ['阻滞点', 'LBB', LEFT_BLOCK_SITE, 3, lateTime(LBBB_R), 'freeWall'],
   ]
+  if (condition === 'complete') {
+    nodes.push(['交界逸搏', 'ESC', HIS_SITE, 2, ventricularOrigin + paths.his.start])
+  } else if (frame?.dropped && condition === 'mobitz2') {
+    nodes.push(['希氏束阻断', 'His', HIS_SITE, 3, atrialOrigin + along(paths.his, 0.5)])
+  }
+  const stopped = frame?.dropped || condition === 'complete'
   return {
     chambers,
     valves,
-    electrical: [...nodes, ...branches],
-    compact: condition === 'avb' ? nodes : branches,
+    electrical: stopped ? nodes : [...nodes, ...branches],
+    compact: sequence || condition === 'avb' ? nodes : branches,
     withNodes: [...chambers, ...nodes],
   }
 }
@@ -317,6 +359,7 @@ export function annotate(
     view: ViewState,
     paired: boolean,
     clock: Rhythm,
+    time = 0,
   ) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight,
@@ -329,10 +372,11 @@ export function annotate(
     clicks.length = 0
     g.clearRect(0, 0, w, h)
     if (!opts.labels || (paired ? w < 290 || h < 85 : h < 205)) return
-    if (clock !== lastClock) {
-      tags = landmarks(clock)
+    // The nearest escape impulse and valve events may change mid-P cycle.
+    if (clock !== lastClock || clock.sequence) {
+      tags = landmarks(clock, time)
+      if (clock !== lastClock) down = null
       lastClock = clock
-      down = null
     }
     let labels: Annotation[] = []
     if (paired && opts.electric) labels = h >= 160 ? tags.electrical : tags.compact
@@ -352,7 +396,7 @@ export function annotate(
         site,
         pos: project(p),
         marker: i === 3,
-        node: p === SA_NODE || p === AV_NODE,
+        node: p === SA_NODE || p === AV_NODE || p === HIS_SITE,
         color: ['#79d9ff', '#ffacb8', '#ffd170', '#ff958d'][i],
       }))
       .filter(({ pos: [x, y] }) => x > 4 && x < w - 4 && y > 14 && y < h - 14)

@@ -1,7 +1,8 @@
 import {
   freeExperiment,
   presetParameters,
-  type Conduction,
+  presets,
+  type GuidedClock,
   type Example,
   type ExperimentClock,
 } from './conduction.ts'
@@ -136,7 +137,13 @@ export function experimentPanel(
     )
   }
   function render() {
-    $('labBlock').value = parameters.block ?? 'none'
+    $('labBlock').value =
+      parameters.block ??
+      (parameters.incomplete === 'leftBundle'
+        ? 'ilbbb'
+        : parameters.incomplete === 'rightBundle'
+          ? 'irbbb'
+          : 'none')
     for (const option of select.options) {
       const item = targets.get(option.value)!
       option.disabled = !windowOf(current, item)
@@ -183,18 +190,36 @@ export function experimentPanel(
   $('labBlock').onchange = () => {
     const block = $('labBlock').value
     const next = { ...parameters }
-    if (block === 'none') delete next.block
-    else if (block === 'leftBundle' || block === 'rightBundle') next.block = block
+    delete next.block
+    // Switching away from a delay removes that preset's waiting time.
+    // Preserve the speed and all other free edits.
+    const paths = { ...parameters.paths }
+    if (next.incomplete) {
+      const speed = paths[next.incomplete]?.speed
+      if (speed && speed !== 1) paths[next.incomplete] = { speed }
+      else delete paths[next.incomplete]
+      delete next.incomplete
+      next.paths = paths
+    }
+    if (block === 'irbbb' || block === 'ilbbb') {
+      const id = block === 'irbbb' ? 'rightBundle' : 'leftBundle'
+      const preset = presetParameters(block, intervals[block])
+      paths[id] = { ...paths[id], ...preset.paths?.[id] }
+      return edit({ ...next, incomplete: id, paths }, { kind: 'path', id })
+    }
+    if (block === 'leftBundle' || block === 'rightBundle') next.block = block
     edit(next)
   }
+  function presetTarget(source: Example): Target {
+    if (source === 'avb') return av
+    const id = source === 'irbbb' ? 'rightBundle' : source === 'ilbbb' ? 'leftBundle' : 'freeWall'
+    return { kind: 'path', id }
+  }
   $('labSource').onchange = () => {
-    const source = $('labSource').value
+    const source = $('labSource').value as Example
     $('labSource').value = ''
-    if (source === 'rbbb' || source === 'lbbb' || source === 'avb')
-      edit(
-        presetParameters(source, intervals[source]),
-        source === 'avb' ? av : { kind: 'path', id: 'freeWall' },
-      )
+    if (Object.hasOwn(presets, source))
+      edit(presetParameters(source, intervals[source]), presetTarget(source))
   }
   $('labReset').onclick = () => edit({}, av)
   function adjust(field: 'speed' | 'delayMs' | 'reset') {
@@ -212,17 +237,28 @@ export function experimentPanel(
       if (field === 'reset' || ((settings.speed ?? 1) === 1 && !settings.delayMs))
         delete paths[target.id]
       else paths[target.id] = settings
-      edit({ ...parameters, paths })
+      const next = { ...parameters, paths }
+      if (next.incomplete === target.id && !paths[target.id]?.delayMs) delete next.incomplete
+      edit(next)
     }
   }
   $('labClear').onclick = () => adjust('reset')
   delay.oninput = () => adjust('delayMs')
   speed.oninput = () => adjust('speed')
 
-  function enter(lesson: Conduction) {
+  function enter(lesson: GuidedClock) {
     if (!current) {
+      if (lesson.sequence) {
+        const first = apply(lesson.baseline, {}, av)!
+        message('自由实验按单拍调参，已从正常传导开始。返回教学可继续多拍示例。')
+        return first
+      }
       const id = lesson.condition
-      return apply(lesson.baseline, presetParameters(id, intervals[id]))!
+      return apply(
+        lesson.baseline,
+        presetParameters(id, intervals[id]),
+        id === 'irbbb' || id === 'ilbbb' ? presetTarget(id) : av,
+      )!
     }
     // The shared heart rate may have changed during a teaching lesson.
     return apply(lesson.baseline, parameters) ?? current

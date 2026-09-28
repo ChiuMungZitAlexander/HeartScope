@@ -1,9 +1,19 @@
 // The two cases use exactly the same scale. In a compact 12-lead view draw
 // both signals on each axis, in a detail view give each signal its own row.
 import { layoutBoxes, type GridLayout } from './signal.ts'
-import type { ComparisonClock, Condition, Conduction, Example } from './conduction.ts'
+import type { ComparisonClock, Condition, GuidedClock, Example } from './conduction.ts'
+import type { SequenceClock } from './sequence.ts'
 import type { BeatState } from './cycle.ts'
-import { QRS_START, NORMAL_END, BUNDLE_END, R_PRIME, LBBB_QS, LBBB_R } from './leads.ts'
+import {
+  QRS_START,
+  NORMAL_END,
+  BUNDLE_END,
+  R_PRIME,
+  LBBB_QS,
+  LBBB_R,
+  IRBBB_R_PRIME,
+  ILBBB_R,
+} from './leads.ts'
 
 export type Scene = 'normal' | 'blocked' | 'compare'
 export type Layout = GridLayout | 'key'
@@ -13,8 +23,9 @@ type Explanation = [title: string, description: string]
 const bundleLeads = [6, 0, 11] // V1, I, V6
 const avLeads = [1, 0, 6] // II, I, V1
 export const hasBundleBlock = (condition: Condition) => condition === 'rbbb' || condition === 'lbbb'
+export const incomplete = (condition: Condition) => condition === 'irbbb' || condition === 'ilbbb'
 export const keyLeads = (condition: Condition) =>
-  hasBundleBlock(condition) ? bundleLeads : avLeads
+  hasBundleBlock(condition) || incomplete(condition) ? bundleLeads : avLeads
 
 export function traceBoxes(
   layout: Layout,
@@ -73,9 +84,29 @@ export function traceBoxes(
 }
 
 // All lesson destinations are milliseconds on the shared physical clock.
-export function lesson(clock: Conduction) {
+type Finding = [lead: number, label: string, name: string, time: number]
+function sequenceLesson(clock: SequenceClock) {
+  const { sequence, rr, condition } = clock
+  const events = sequence.group(0)
+  const q = events.filter((e) => e.kind === 'qrs')
+  const findings: Finding[] =
+    condition === 'complete'
+      ? [
+          [1, 'II', '窦性 P 波', 49],
+          [1, 'II', '交界性逸搏', q[0].time],
+          [1, 'II', '下一次逸搏', q[1].time],
+        ]
+      : [
+          [1, 'II', '首个 PR', q[0].start],
+          [1, 'II', condition === 'mobitz1' ? 'PR 逐渐延长' : 'PR 不变', q[q.length - 1].start],
+          [1, 'II', 'P 波未下传', sequence.span - rr + 49],
+        ]
+  return { findings, primary: findings[condition === 'complete' ? 1 : 2] }
+}
+
+export function lesson(clock: GuidedClock) {
+  if (clock.sequence) return sequenceLesson(clock)
   const { condition, fromRef: at, normalEnd, end } = clock
-  type Finding = [lead: number, label: string, name: string, time: number]
   const rows: Record<Example, Finding[]> = {
     rbbb: [
       [6, 'V1', '末段 R′ 波', at(R_PRIME)],
@@ -87,6 +118,16 @@ export function lesson(clock: Conduction) {
       [11, 'I、V6', '宽 R 波', at(LBBB_R)],
       [11, 'V6', 'T 波倒置', at(412)],
     ],
+    irbbb: [
+      [6, 'V1', '末段 R′ 波', at(IRBBB_R_PRIME)],
+      [0, 'I、V6', '宽 S 波', at(219)],
+      [6, 'V1', 'T 波倒置', at(412)],
+    ],
+    ilbbb: [
+      [6, 'V1', '深 S 波', at(206)],
+      [11, 'I、V6', 'R 峰延迟', at(ILBBB_R)],
+      [11, 'V6', 'T 波倒置', at(412)],
+    ],
     avb: [
       [1, 'II', '同步 P 波', at(49)],
       [1, 'II', 'PR 延长', (normalEnd + end) / 2],
@@ -94,7 +135,7 @@ export function lesson(clock: Conduction) {
     ],
   }
   const findings = rows[condition]
-  const primary = findings[condition === 'rbbb' ? 0 : 1]
+  const primary = findings[condition === 'rbbb' || condition === 'irbbb' ? 0 : 1]
   return { findings, primary }
 }
 
@@ -113,12 +154,28 @@ export function traceHighlight(clock: ComparisonClock) {
       lead: undefined,
     }
   }
+  if (clock.sequence) {
+    const escape = clock.condition === 'complete'
+    const [lead, , , time] = lesson(clock).primary
+    const start = time - (escape ? 33 : 49)
+    return {
+      start,
+      end: start + (escape ? 85 : 104),
+      time,
+      lead,
+      button: escape ? '逸搏' : '漏搏',
+      title: escape ? '定位首个交界性逸搏' : '定位未下传的 P 波',
+      legend: escape ? '心房与心室各自激动' : '未下传的 P 波',
+    }
+  }
   const { condition, interval, normalEnd: start, end } = clock
   const [lead, , , time] = lesson(clock).primary
   const [button, title] = {
     avb: ['PR', 'II 导联的 PR 间期延长'],
     lbbb: ['宽 R', 'V6 的宽 R 峰'],
     rbbb: ['R′', 'V1 的末段 R′ 峰'],
+    irbbb: ['R′', 'V1 的末段 R′ 峰'],
+    ilbbb: ['R 峰', 'V6 延迟的 R 峰'],
   }[condition]
   return {
     start,
@@ -131,7 +188,45 @@ export function traceHighlight(clock: ComparisonClock) {
   }
 }
 
-export function comparisonMoment(ms: number, clock: Conduction): Explanation {
+function sequenceMoment(ms: number, clock: SequenceClock): Explanation {
+  const { atrialMs, ventricularMs, ventricularRef, activation, index, pr, dropped } =
+    clock.sequence.frame(ms)
+  if (clock.condition === 'complete') {
+    if (
+      ventricularRef < NORMAL_END ||
+      (ventricularMs >= activation.paths.his.start && ventricularMs < activation.qrsStart)
+    )
+      return ['交界性逸搏', '交界区独立发出激动，经希氏束和两侧束支传向心室。这个 QRS 由逸搏产生。']
+    if (atrialMs < 150)
+      return [
+        '心房独立激动',
+        '窦房结规律放电，激动在房室交界处中断。P 波有时会与 QRS 或 T 波重叠。',
+      ]
+    return [
+      '房室分离',
+      '比较相邻 P 波和相邻 QRS 的间距。两组节律各自规则，P 波和 QRS 没有固定配对。',
+    ]
+  }
+  const first = clock.condition === 'mobitz1'
+  if (dropped)
+    return [
+      'P 波未下传',
+      first
+        ? '这一拍的激动止于房室结。只有 P 波，没有随后的 QRS。下一拍恢复下传，PR 重新缩短。'
+        : '本例的激动在希氏束内中断。此次 P 波后没有 QRS，跨过漏搏的 R–R 间期加倍。',
+    ]
+  if (index === 0)
+    return ['恢复下传', '本组首个 P 波下传至心室，PR 为 ' + pr + ' ms。沿 II 导联比较后面各拍。']
+  return first
+    ? [
+        'PR 逐渐延长',
+        '房室结停留时间增加，本拍 PR 为 ' + pr + ' ms。比较绿色与橙色 QRS 起点的距离。',
+      ]
+    : ['PR 保持不变', '两个下传的 P 波后，QRS 都在 ' + pr + ' ms 后开始。下一次激动将突然中断。']
+}
+
+export function comparisonMoment(ms: number, clock: GuidedClock): Explanation {
+  if (clock.sequence) return sequenceMoment(ms, clock)
   const { condition, normalEnd } = clock
   const ref = clock.toRef(ms)
   if (ref < 104)
@@ -164,6 +259,35 @@ export function comparisonMoment(ms: number, clock: Conduction): Explanation {
     ]
   }
   if (ref < QRS_START) return ['房室传导', '激动经房室结传向希氏束，此时还没有到达左右束支。']
+  if (incomplete(condition)) {
+    const right = condition === 'irbbb'
+    const side = right ? '右' : '左'
+    if (ms < clock.activation.paths[right ? 'rightBundle' : 'leftBundle']!.start)
+      return [
+        side + '束支延迟',
+        '两条束支都能下传。本例在' + side + '束支起始处增加等待时间，对侧先激动。',
+      ]
+    if (ref < NORMAL_END)
+      return right
+        ? ['右室稍晚激动', '右束支仍有激动下传。观察 V1 末段的 R′ 波，以及 I 和 V6 的宽 S 波。']
+        : [
+            '左室稍晚激动',
+            '左束支仍有激动下传。V1 出现深 S 波，I、V6 的 R 峰推迟，V6 起始无 q 波。',
+          ]
+    if (ref >= 272 && ref < 512)
+      return [
+        '心室复极',
+        right
+          ? '本例 V1 的 T 波向下，与末段 R′ 波方向相反。'
+          : '本例 V6 的 T 波与主波方向相反。观察两侧复极过程。',
+      ]
+    return [
+      '两侧均已下传',
+      '本例的 QRS 为 ' +
+        Math.round(clock.end - clock.start) +
+        ' ms。两侧都保留快传导，未启用跨室间隔慢路。',
+    ]
+  }
   const left = condition === 'lbbb'
   const slow = left ? '左' : '右',
     fast = left ? '右' : '左'
@@ -215,6 +339,14 @@ export function feature(
   lead: number,
   condition: Condition,
 ): [label: string, ref: number] | undefined {
+  if (condition === 'irbbb') {
+    if (lead === 6 || lead === 7) return ['R′', IRBBB_R_PRIME]
+    if (lead === 0 || lead === 11) return ['宽 S', 219]
+  }
+  if (condition === 'ilbbb') {
+    if (lead === 6) return ['深 S', 206]
+    if ([0, 9, 10, 11].includes(lead)) return ['R 峰', ILBBB_R]
+  }
   if (!hasBundleBlock(condition)) return
   if (condition === 'lbbb') {
     if (lead === 6) return ['QS', LBBB_QS]
@@ -259,8 +391,17 @@ export function sideDetail(s: BeatState, condition: Condition): Explanation | nu
 export const REPLAY_SPEED = 0.1
 
 // Stops use wall time so a dropped frame cannot skip a landmark.
-export function replayAt(elapsed: number, clock: Conduction) {
-  let at = clock.start
+export function replayAt(elapsed: number, clock: GuidedClock) {
+  if (clock.sequence) {
+    const { span, group } = clock.sequence
+    const stops = group(0)
+      .map((e) => [e.time < span ? e.time : e.start, e.dropped ? 1700 : 750])
+      .sort((a, b) => a[0] - b[0])
+    // Stay through the pause, then show conduction resuming in the next group.
+    if (clock.condition !== 'complete')
+      stops.push([span - 150, 800], [clock.sequence.jump(span, 193), 1100])
+    return replaySteps(elapsed, 0, stops, 0.25)
+  }
   const { condition, fromRef: ms, normalEnd, end } = clock
   const stops =
     condition === 'avb'
@@ -271,15 +412,25 @@ export function replayAt(elapsed: number, clock: Conduction) {
           [end, 1100],
           [ms(193), 1300],
         ]
-      : [
-          [ms(condition === 'lbbb' ? LBBB_QS : 193), 1300],
-          [normalEnd, 1600],
-          [ms(condition === 'lbbb' ? LBBB_R : R_PRIME), 1800],
-          [end, 1100],
-        ]
-  for (const [next, pause] of [...stops, [ms(412), 0]]) {
-    const travel = (next - at) / REPLAY_SPEED
-    if (elapsed < travel) return { time: at + elapsed * REPLAY_SPEED, done: false }
+      : incomplete(condition)
+        ? [
+            [ms(condition === 'irbbb' ? 201 : 206), 1100],
+            [lesson(clock).primary[3], 1500],
+            [normalEnd, 1000],
+            [end, 1100],
+          ].sort((a, b) => a[0] - b[0])
+        : [
+            [ms(condition === 'lbbb' ? LBBB_QS : 193), 1300],
+            [normalEnd, 1600],
+            [ms(condition === 'lbbb' ? LBBB_R : R_PRIME), 1800],
+            [end, 1100],
+          ]
+  return replaySteps(elapsed, clock.start, [...stops, [ms(412), 0]], REPLAY_SPEED)
+}
+function replaySteps(elapsed: number, at: number, stops: number[][], speed: number) {
+  for (const [next, pause] of stops) {
+    const travel = (next - at) / speed
+    if (elapsed < travel) return { time: at + elapsed * speed, done: false }
     elapsed -= travel
     if (elapsed < pause) return { time: next, done: false }
     elapsed -= pause

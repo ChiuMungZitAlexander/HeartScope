@@ -2,10 +2,12 @@
 // 0..800 reference clock. External callers operate in milliseconds at this HR.
 import { beat, type BeatState } from './cycle.ts'
 import type { Condition } from './conduction.ts'
+import type { AVSequence } from './sequence.ts'
 import { BUNDLE_END, QRS_START } from './leads.ts'
 import { activate, referencePaths, type Activation } from './network.ts'
 
 export interface Rhythm {
+  readonly sequence?: AVSequence | undefined
   readonly condition: Condition
   readonly activation: Activation
   readonly bpm: number

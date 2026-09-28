@@ -34,15 +34,25 @@
         <div id="experiment" role="group" aria-label="传导实验">
           <label id="lessonChoice" class="choice">
             <select id="example" aria-label="选择传导阻滞示例">
-              <option value="rbbb">右束支阻滞</option>
-              <option value="lbbb">左束支阻滞</option>
-              <option value="avb">一度房室阻滞</option>
+              <optgroup label="束支传导阻滞">
+                <option value="rbbb">右束支阻滞</option>
+                <option value="lbbb">左束支阻滞</option>
+                <option value="irbbb">不完全右束支</option>
+                <option value="ilbbb">不完全左束支</option>
+              </optgroup>
+              <optgroup label="房室传导阻滞">
+                <option value="avb">一度房室阻滞</option>
+                <option value="mobitz1">二度Ⅰ型阻滞</option>
+                <option value="mobitz2">二度Ⅱ型阻滞</option>
+                <option value="complete">三度房室阻滞</option>
+              </optgroup>
             </select>
           </label>
           <div id="tuning">
             <label for="interval"
               ><span id="intervalName">QRS</span>
-              <output id="intervalValue" for="interval">140</output> ms</label
+              <output id="intervalValue" for="interval">140</output>
+              <span id="intervalUnit">ms</span></label
             >
             <input
               type="range"
@@ -61,6 +71,8 @@
                 <option value="none">无束支阻滞</option>
                 <option value="rightBundle">右束支阻滞</option>
                 <option value="leftBundle">左束支阻滞</option>
+                <option value="irbbb">右束支延迟</option>
+                <option value="ilbbb">左束支延迟</option>
               </select>
             </label>
             <label class="choice">
@@ -72,6 +84,8 @@
                 <option value="" disabled selected>载入示例</option>
                 <option value="rbbb">右束支阻滞</option>
                 <option value="lbbb">左束支阻滞</option>
+                <option value="irbbb">不完全右束支</option>
+                <option value="ilbbb">不完全左束支</option>
                 <option value="avb">一度房室阻滞</option>
               </select>
             </label>
@@ -83,7 +97,7 @@
             <span id="modeName">自由实验</span>
           </button>
         </div>
-        <div class="rhythm"><i class="led"></i><span>窦性心律</span></div>
+        <div class="rhythm"><i class="led"></i><span id="rhythmName">窦性心律</span></div>
         <div id="rateBox">
           <button id="slower" title="心率减少 1 次/分" data-icon="minus"></button>
           <label class="pulseValue" for="bpm"><output id="rateValue">75</output> bpm</label>
@@ -117,7 +131,10 @@
           <section class="pane" id="standard">
             <div class="caseTitle">
               <strong>正常传导</strong
-              ><span><span id="normalMetric">QRS</span> <b id="normalMs">85</b> ms</span>
+              ><span
+                ><span id="normalMetric">QRS</span> <b id="normalMs">85</b>
+                <span id="normalUnit">ms</span></span
+              >
             </div>
             <div class="surface">
               <canvas
@@ -131,7 +148,10 @@
           <section class="pane" id="blocked">
             <div class="caseTitle">
               <strong id="exampleTitle">完全性右束支传导阻滞</strong
-              ><span><span id="exampleMetric">QRS</span> <b id="exampleMs">140</b> ms</span>
+              ><span
+                ><span id="exampleMetric">QRS</span> <b id="exampleMs">140</b>
+                <span id="exampleUnit">ms</span></span
+              >
             </div>
             <div class="surface">
               <canvas
@@ -186,7 +206,18 @@
             <h3 id="metricTitle">QRS 时限</h3>
             <b id="difference">相差 55 ms</b>
           </div>
-          <div class="bars">
+          <div id="sequencePlot" hidden aria-label="点击心房或心室激动标记定位">
+            <div>
+              <span>心房</span>
+              <div id="atrialTrack"></div>
+            </div>
+            <div>
+              <span>心室</span>
+              <div id="ventricularTrack"></div>
+            </div>
+            <i id="sequenceCursor"></i>
+          </div>
+          <div class="bars" id="singleBars">
             <button title="定位正常 QRS 终点">
               <span>正常</span><i><u></u></i><b>85 ms</b>
             </button>
@@ -343,6 +374,7 @@
           <div id="chartOptions">
             <label class="choice"
               ><select id="windowSize" aria-label="每列显示时长" title="每列显示时长，所有导联同步">
+                <option value="group" hidden>一组</option>
                 <option value="beat">单拍</option>
                 <option value="2500">2.5 秒</option>
                 <option value="5000">5 秒</option>
@@ -413,7 +445,7 @@
           <button value="0.01">0.01×</button><button value="0.1">0.1×</button
           ><button value="0.25">0.25×</button><button value="1">1×</button>
         </div>
-        <div class="time" title="当前心搏内时间和每拍时长">
+        <div class="time" id="timeReadout" title="当前心搏内时间和每拍时长">
           <b id="ms">324</b> / <span id="rr">800</span> ms
         </div>
         <nav id="stops" aria-label="定位到时相并暂停"></nav>
@@ -430,18 +462,18 @@
           <caption id="timingCaption"></caption>
           <thead>
             <tr>
-              <th scope="col">传导过程</th>
-              <th scope="col">正常</th>
+              <th scope="col" id="timingLabel">传导过程</th>
+              <th scope="col" id="timingNormal">正常</th>
               <th scope="col" id="timingPeer">阻滞</th>
             </tr>
           </thead>
           <tbody id="timingRows"></tbody>
         </table>
-        <div>起止时间从窦房结放电起算，单位为 ms。横线表示该路径未参与传导。</div>
+        <div id="timingNote">起止时间从窦房结放电起算，单位为 ms。横线表示该路径未参与传导。</div>
       </details>
       <h3>自由实验</h3>
       <p>
-        首次进入「自由实验」会复制当前教学示例。选择是否阻断左束支或右束支，再逐项调节节点停留、路径速度和起始延迟。下拉菜单会列出已调的参数。灰色项目本拍不参与传导，恢复通路后会沿用之前的设置。点击实验心脏上的房室结或束支标注可直接选中参数，点击阻滞点可查看游离壁传播。
+        自由实验按单拍调参。首次进入会复制当前单拍示例，从二度或三度房室阻滞进入则从正常传导开始。选择束支延迟或阻断，再逐项调节节点停留、路径速度和起始延迟。下拉菜单会列出已调的参数。灰色项目本拍不参与传导，恢复通路后会沿用之前的设置。点击实验心脏上的房室结或束支标注可直接选中参数，点击阻滞点可查看游离壁传播。
       </p>
       <p>
         试试「全部复位」后选择左束支阻滞。把房室结停留设为 128 ms，再将阻滞侧游离壁的起始延迟设为 10
@@ -456,7 +488,7 @@
       </p>
       <h3>先选一个传导示例</h3>
       <p>
-        青色代表正常，橙色代表阻滞。两颗心脏共用心率、时间轴和视角。点击「分步回放」可在关键时刻自动停留，随时拖动波形可接管播放。
+        青色代表正常，橙色代表阻滞。两颗心脏共用心房率、时间轴和视角。点击「分步回放」可在关键时刻自动停留，随时拖动波形可接管播放。
       </p>
       <ul>
         <li>
@@ -467,8 +499,32 @@
           左束支阻滞。激动从右室经室间隔传向左室。看 V1 向下的 QS 波和 I、V6 宽而有切迹的 R 波。
         </li>
         <li>
+          不完全性右束支或左束支阻滞。本例两条束支均可下传，其中一条稍迟。右侧看 V1 的 R′ 波，左侧看
+          V6 的 R 峰。
+        </li>
+        <li>
           一度房室阻滞。看 II 导联，两组 P 波同步，阻滞侧每个 P 波后仍有
           QRS。本例的额外延迟发生在房室结，QRS 仍为 85 ms。
+        </li>
+      </ul>
+      <h3>在 II 导联逐拍对照</h3>
+      <p>
+        二度和三度示例默认显示「一组」。从上排 P 波往下找对应的
+        QRS。桌面版可点击心房、心室轨道上的标记，跳到该次激动的起点。展开「查看当前传导时序」可核对本组的时间。
+      </p>
+      <ul>
+        <li>
+          二度Ⅰ型。默认 PR 依次为 160、220、260 ms，第 4 个 P 波未下传。橙色滑杆调整漏搏前最后一次
+          PR。继续播放，观察下一组的 PR 缩短。
+        </li>
+        <li>
+          二度Ⅱ型。前两拍 PR 相等，第 3 个 P 波未下传。滑杆同时改变前两拍的
+          PR。阴影标出两种二度示例中未下传的 P 波。
+        </li>
+        <li>
+          三度。心房和心室各自激动，P 波和 QRS
+          没有固定配对。青色滑杆调整心房率，橙色滑杆调整交界性逸搏频率。每组显示 5 个 P
+          波，逸搏会跨组继续。
         </li>
       </ul>
       <h3>调整橙色滑杆</h3>
@@ -477,8 +533,8 @@
         QRS 起点的 PR 间期，阴影标出两个 QRS 起点之间的时间。点击时限条即可跳到对应的边界。
       </p>
       <p>
-        暂停后拖动滑杆，可在同一时刻比较调参前后的变化。每档 5
-        ms，复位键恢复当前示例的默认值。改变示例、时长或心率会清除旧测量。
+        暂停后拖动滑杆，可在同一时刻比较调参前后的变化。不完全性束支阻滞每档 1 ms，其他时长每档 5
+        ms，逸搏频率每档 1 次/分。复位键恢复当前示例的默认值。改变示例、时长或频率会清除旧测量。
       </p>
       <p>
         「重点导联」和「单导联」将两组波形上下排列，3×4 和 12
@@ -496,7 +552,7 @@
       <h3>导联与心率</h3>
       <p>
         拖动顶部青色滑杆或点加减号可改变模拟心率。下方的 0.01×、0.1×、0.25× 和 1×
-        只改变观察速度。0.01× 时每秒前进 10 ms，默认和分步回放使用 0.1×。
+        只改变观察速度。0.01× 时每秒前进 10 ms。分步回放时单拍示例用 0.1×，多拍示例用 0.25×。
       </p>
       <p>
         3×4 的四列共用同一时间段。点击导联名称选中，双击或双点波形放大，再双击返回。12
@@ -527,14 +583,23 @@
       </ul>
       <h3>模型与边界</h3>
       <p>
-        两侧均为窦性心律，演示正常传导、成人完全性右束支或左束支传导阻滞、一度房室传导阻滞。默认 75
-        次/分，可调范围为每分钟 60–100 次。12
-        导联来自参数化合成波形，肢体导联按电压关系推导。没有使用患者记录或三维躯干电场求解。相对左室容积、心肌形变、传导路径、瓣叶及流线均为教学示意。束支阻滞示例中，受影响心室的机械延迟单独假设为
-        30
-        ms。粒子只显示跨瓣血流。滑杆调节的是示例时长，不能表示疾病严重程度。未经临床验证，不能用于诊断。
+        心房率默认 75 次/分，可调范围为 60–100 次/分。二度示例固定传导比例。三度示例采用窄 QRS
+        的交界性逸搏，频率可调范围为 40–50
+        次/分。阻滞部位、频率和传导比例是本例设定，不能代表全部临床表现。
       </p>
       <p>
-        两种束支阻滞的波形特征参考
+        12
+        导联来自参数化合成波形，肢体导联按电压关系推导。没有使用患者记录或三维躯干电场求解。相对左室容积、心肌形变、传导路径、瓣叶及流线均为教学示意。完全性束支阻滞示例中，受影响心室的机械延迟单独假设为
+        30 ms。粒子只显示跨瓣血流。滑杆数值不能表示疾病严重程度。未经临床验证，不能用于诊断。
+      </p>
+      <p>
+        不完全性束支阻滞及房室阻滞的定义参考
+        <a
+          href="https://www.acc.org/~/media/Non-Clinical/Files-PDFs-Excel-MS-Word-etc/Guidelines/2018/Guidelines_Made_Simple_2018_Bradycardia.pdf#page=7"
+          target="_blank"
+          rel="noopener"
+          >ACC/AHA/HRS 指南表 3</a
+        >。束支阻滞的波形特征参考
         <a
           href="https://www.msdmanuals.com/professional/cardiovascular-disorders/specific-cardiac-arrhythmias/bundle-branch-block-and-fascicular-block"
           target="_blank"
@@ -550,7 +615,7 @@
           target="_blank"
           rel="noopener"
           >左束支阻滞综述</a
-        >。PR 间期参考
+        >。房室传导与逸搏示例参考
         <a
           href="https://www.msdmanuals.com/professional/cardiovascular-disorders/specific-cardiac-arrhythmias/atrioventricular-block"
           target="_blank"

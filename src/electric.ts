@@ -3,6 +3,7 @@ import type { Drawing, Point } from './anatomy.ts'
 import type { Condition } from './conduction.ts'
 import type { BeatState } from './cycle.ts'
 import { referencePaths, type Activation, type PathId } from './network.ts'
+import type { SequenceFrame } from './sequence.ts'
 
 type Knot = readonly [x: number, y: number, z: number, activationMs: number]
 type Route = PathId | 'stub'
@@ -27,9 +28,10 @@ export const BLOCK_SITE = Object.freeze([640, 650, 12] as const)
 export const LEFT_BLOCK_SITE = Object.freeze([656, 586, 27] as const)
 export const SA_NODE = [474, 289, 128] as const
 export const AV_NODE = [609, 516, -57] as const
+export const HIS_SITE = [632, 530, -12] as const
 
-// Cache at most three strip meshes per viewport. First-degree AV delay
-// changes the node dwell time, leaving the downstream geometry intact.
+// Cache by anatomy, never by frame, rate, PR or beat number. All conducted
+// AV beats and both incomplete blocks use the intact geometry.
 export function electricalLayers(THREE: Drawing, root: Object3D, point: Point) {
   const layers = new Map<Condition, ReturnType<typeof makeElectric>>()
   let active: ReturnType<typeof makeElectric> | undefined
@@ -39,19 +41,24 @@ export function electricalLayers(THREE: Drawing, root: Object3D, point: Point) {
     visible: boolean,
     t: number,
     move: Point,
-    activation?: Activation,
+    timing?: Activation | SequenceFrame,
   ) => {
     if (active) active.electric.visible = false
     if (!visible) return
-    const route = condition === 'avb' ? 'normal' : condition
+    const frame = timing && 'activation' in timing ? timing : undefined
+    const activation = timing && 'activation' in timing ? timing.activation : timing
+    const route =
+      condition === 'rbbb' || condition === 'lbbb' || condition === 'complete' || frame?.dropped
+        ? condition
+        : 'normal'
     active = layers.get(route)
     if (!active) {
       active = makeElectric(THREE, root, point, route)
       layers.set(route, active)
     }
     active.electric.visible = true
-    state.t = t
-    active.update(state, move, activation)
+    state.t = frame?.ventricularMs ?? t
+    active.update(state, move, activation, frame?.atrialMs)
   }
 }
 
@@ -63,11 +70,16 @@ export function makeElectric(
 ) {
   const rightBlocked = condition === 'rbbb'
   const leftBlocked = condition === 'lbbb'
+  const dropped = condition === 'mobitz1' || condition === 'mobitz2'
+  const escape = condition === 'complete'
+  const avBlocked = condition === 'mobitz1' || escape
   const blockSite: readonly [number, number, number] | null = rightBlocked
     ? BLOCK_SITE
     : leftBlocked
       ? LEFT_BLOCK_SITE
-      : null
+      : condition === 'mobitz2'
+        ? HIS_SITE
+        : null
   const electric = new THREE.Group()
   electric.name = '电传导'
   root.add(electric)
@@ -103,6 +115,7 @@ export function makeElectric(
     diameter: number,
     { style = FIBER, tip = false }: { style?: number; tip?: boolean } = {},
   ) {
+    if (dropped && style !== ATRIAL && route !== 'his') style = SILENT
     const join = typeof route === 'string' ? Infinity : referencePaths[route[0]].end
     const nodes = knots.map(([x, y, z]) => new THREE.Vector3(x, y, z))
     const curve = new THREE.CatmullRomCurve3(nodes)
@@ -180,9 +193,17 @@ export function makeElectric(
     { style: ATRIAL, tip: true },
   )
 
-  // The AV node stays illuminated during the delay. Both bundle branches
-  // share the distal His landmark and the same activation clock.
-  path('his', [[AV[0], AV[1], AV[2], 126], [632, 530, -12, 143], his], 6.5)
+  // For a dropped type II beat the impulse reaches only proximal His.
+  // During AV dissociation a separate impulse starts below the block.
+  // Split at the landmark so no triangle interpolates across a silent gap.
+  const proximal: Knot = [...AV_NODE, 126]
+  const junction: Knot = [...HIS_SITE, 143]
+  if (escape || condition === 'mobitz2') {
+    path('his', [proximal, junction], 6.5, { style: escape ? SILENT : FIBER })
+    path('his', [[...HIS_SITE, 126], his], 6.5, { style: escape ? FIBER : SILENT })
+  } else {
+    path('his', [proximal, junction, his], 6.5, { style: avBlocked ? SILENT : FIBER })
+  }
   const distal: Knot[] = [[647, 689, 13, 176], [656, 741, 12, 184], [616, 813, 23, 195], rv]
   if (rightBlocked) {
     path('stub', [his, [636, 622, 14, 167]], 5.5)
@@ -401,8 +422,9 @@ export function makeElectric(
     lineData.needsUpdate = true
   }
   const time = { value: 0 }
+  const atrialTime = { value: 0 }
   const mat = new THREE.ShaderMaterial({
-    uniforms: { ms: time },
+    uniforms: { ms: time, atrialMs: atrialTime },
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -427,15 +449,17 @@ export function makeElectric(
         gl_Position = projectionMatrix*p;
       }`,
     fragmentShader: `
-      uniform float ms;
+      uniform float ms, atrialMs;
       varying vec4 info;
       varying float style;
       void main() {
         float r = abs(info.x);
         float rad = info.y;
-        float age = ms-info.z;
-        float pulse = smoothstep(-1.,.5,age) * (1.-smoothstep(3.,35.,age));
-        float head = 1.-smoothstep(0.,3.,abs(age));
+        float age = (style>.5 && style<1.5 ? atrialMs : ms)-info.z;
+        // Silent strips carry -1 and must not pulse at the start of a cycle.
+        float conducting = step(0.,info.z);
+        float pulse = conducting*smoothstep(0.,.5,age) * (1.-smoothstep(3.,35.,age));
+        float head = conducting*step(0.,age)*(1.-smoothstep(0.,3.,age));
         float aa = clamp(.62*fwidth(info.x),.12,2.4);
         float width = rad*(1.+.38*pulse+.48*head);
         float core = 1.-smoothstep(width-aa,width+aa,r);
@@ -454,8 +478,8 @@ export function makeElectric(
         if (style > 2.5) {
           // Rounded front with a short, fading dashed wake. No permanent
           // line remains before the wave or during repolarization.
-          float wake = smoothstep(-1.,.8,age)*(1.-smoothstep(2.,28.,age));
-          float front = exp(-age*age*.14);
+          float wake = smoothstep(0.,.8,age)*(1.-smoothstep(2.,28.,age));
+          float front = step(0.,age)*exp(-age*age*.14);
           float mark = 1.-smoothstep(7.,10.,abs(mod(info.w+14.,28.)-14.));
           float weight = max(front,mark*wake);
           float fill = 1.-smoothstep(rad*weight-aa,rad*weight+aa,r);
@@ -474,9 +498,9 @@ export function makeElectric(
   electric.add(fibers)
 
   const quad = new THREE.PlaneGeometry(2, 2)
-  function addNode(name: string, knot: Knot, radius: number) {
+  function addNode(name: string, knot: Knot, radius: number, blocked = false) {
     const material = new THREE.ShaderMaterial({
-      uniforms: { radius: { value: radius }, power: { value: 0 } },
+      uniforms: { radius: { value: radius }, power: { value: 0 }, blocked: { value: blocked } },
       transparent: true,
       depthWrite: false,
       toneMapped: false,
@@ -492,6 +516,7 @@ export function makeElectric(
       fragmentShader: `
         varying vec2 local;
         uniform float power;
+        uniform bool blocked;
         void main() {
           float d = length(local)/(1.+.23*power);
           float aa = clamp(.5*fwidth(d),.012,.28);
@@ -502,6 +527,10 @@ export function makeElectric(
           c = mix(c,vec3(1.,.83,.37),core);
           c = mix(c,vec3(1.,1.,.95),core*power);
           gl_FragColor = vec4(c,mix(glow,1.,body));
+          if (blocked) {
+            float ring = 1.-smoothstep(.14,.14+aa,abs(d-1.5));
+            gl_FragColor = mix(gl_FragColor,vec4(1.,.15,.1,1.),ring);
+          }
           #include <colorspace_fragment>
         }`,
     })
@@ -516,7 +545,8 @@ export function makeElectric(
     }
   }
   const sa = addNode('窦房结', SA, 9.8)
-  const av = addNode('房室结', AV, 8.5)
+  const av = addNode('房室结', AV, 8.5, avBlocked)
+  const focus = escape ? addNode('交界性逸搏', junction, 8.5) : null
 
   // The marker follows the 3D obstruction but faces the viewer at every angle.
   const marker = blockSite
@@ -555,7 +585,7 @@ export function makeElectric(
       )
     : null
   if (marker) {
-    marker.name = rightBlocked ? '右束支阻滞' : '左束支阻滞'
+    marker.name = rightBlocked ? '右束支阻滞' : leftBlocked ? '左束支阻滞' : '希氏束阻滞'
     marker.renderOrder = 60
     marker.frustumCulled = false
     electric.add(marker)
@@ -566,22 +596,23 @@ export function makeElectric(
     return x * x * (3 - 2 * x)
   }
   const diff = new THREE.Vector3()
-  function update(s: Pick<BeatState, 't'>, move = point, activation?: Activation) {
+  function update(s: Pick<BeatState, 't'>, move = point, activation?: Activation, atrialMs = s.t) {
     retime(activation)
-    const t = (time.value = s.t)
+    time.value = s.t
+    const t = (atrialTime.value = atrialMs)
     const rr = activation?.rr ?? 800
     const paths = activation?.paths ?? referencePaths
     const incoming = paths.internodal,
       outgoing = paths.his
     sa(move, 1 - ramp(5, 62, t) + ramp(rr - 10, rr, t))
-    let power = 0
-    if (incoming && outgoing) {
-      const rise = ramp(incoming.end - 7, incoming.end + 4, t)
-      const scale =
-        (outgoing.end - outgoing.start) / (referencePaths.his.end - referencePaths.his.start)
-      power = rise * (1 - ramp(outgoing.start + scale, outgoing.end - 2 * scale, t))
+    const rise = ramp(incoming.end, incoming.end + 4, t)
+    const scale =
+      (outgoing.end - outgoing.start) / (referencePaths.his.end - referencePaths.his.start)
+    av(move, rise * (1 - ramp(outgoing.start + scale, outgoing.end - 2 * scale, t)))
+    if (focus) {
+      const age = s.t - outgoing.start
+      focus(move, age < 0 ? 0 : 1 - ramp(6, 45, age))
     }
-    av(move, power)
     if (marker && blockSite) marker.position.copy(move(...blockSite))
     for (const p of samples) p.current = move(p.x, p.y, p.z)
     for (let i = 0; i < samples.length; i++) {

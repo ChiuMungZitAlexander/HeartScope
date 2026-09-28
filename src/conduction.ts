@@ -1,25 +1,37 @@
 import { withRightDelay, type BeatState } from './cycle.ts'
 import { BUNDLE_END, NORMAL_END, QRS_START } from './leads.ts'
-import { activate, referencePaths, type Activation, type NetworkParameters } from './network.ts'
+import {
+  activate,
+  avDelayForPR,
+  referencePaths,
+  type Activation,
+  type NetworkParameters,
+} from './network.ts'
 import { timeMap, type Rhythm } from './rhythm.ts'
+import type { SequenceClock, SequenceKind } from './sequence.ts'
 
 export const presets = {
   rbbb: { name: '完全性右束支传导阻滞', interval: 'QRS', min: 120, max: 160, initial: 140 },
   lbbb: { name: '完全性左束支传导阻滞', interval: 'QRS', min: 120, max: 160, initial: 150 },
+  irbbb: { name: '不完全性右束支传导阻滞', interval: 'QRS', min: 110, max: 119, initial: 115 },
+  ilbbb: { name: '不完全性左束支传导阻滞', interval: 'QRS', min: 110, max: 119, initial: 115 },
   avb: { name: '一度房室传导阻滞', interval: 'PR', min: 210, max: 250, initial: 240 },
 } as const
 export type Example = keyof typeof presets
-export type Condition = 'normal' | Example
+export type Condition = 'normal' | Example | SequenceKind
 export interface ExperimentClock extends Rhythm {
   readonly free: true
-  readonly condition: 'normal' | 'rbbb' | 'lbbb'
+  readonly sequence?: undefined
+  readonly condition: 'normal' | Exclude<Example, 'avb'>
   readonly baseline: Rhythm
 }
 
-export type ComparisonClock = Conduction | ExperimentClock
+export type GuidedClock = Conduction | SequenceClock
+export type ComparisonClock = GuidedClock | ExperimentClock
 
 export interface Conduction extends Rhythm {
   readonly free?: false
+  readonly sequence?: undefined
   readonly condition: Example
   readonly baseline: Rhythm
   readonly interval: 'QRS' | 'PR'
@@ -37,9 +49,11 @@ export function presetParameters(
   const { min, max } = presets[condition]
   if (!Number.isInteger(duration) || duration < min || duration > max)
     throw new RangeError(`${presets[condition].interval} 需为 ${min} 至 ${max} 之间的整数`)
-  if (condition === 'avb') {
-    const { internodal, his } = referencePaths
-    return { nodeDelayMs: { av: duration - internodal.end - (his.end - his.start) } }
+  if (condition === 'avb') return { nodeDelayMs: { av: avDelayForPR(duration) } }
+  if (condition === 'irbbb' || condition === 'ilbbb') {
+    const incomplete = condition === 'irbbb' ? 'rightBundle' : 'leftBundle'
+    const delayMs = duration - (NORMAL_END - QRS_START)
+    return { incomplete, paths: { [incomplete]: { delayMs } } }
   }
   const { start, end } = referencePaths.freeWall
   const travel = duration - (start - QRS_START)
@@ -105,19 +119,31 @@ function eventClock(baseline: Rhythm, activation: Activation, mechanical: boolea
   return map
 }
 
+function template(
+  parameters: NetworkParameters,
+  { paths }: Activation,
+): ExperimentClock['condition'] {
+  if (parameters.block) return parameters.block === 'rightBundle' ? 'rbbb' : 'lbbb'
+  // A free experiment may reset the delay, delay the opposite branch too,
+  // or speed up distal conduction enough to cancel the terminal lag.
+  if (!parameters.incomplete || !paths.rightBundle || !paths.leftBundle) return 'normal'
+  const rightEnd = paths.rightPurkinje!.end
+  const leftEnd = Math.max(paths.leftPurkinje!.end, paths.posteriorPurkinje!.end)
+  if (parameters.incomplete === 'rightBundle')
+    return paths.rightBundle.start > paths.leftBundle.start && rightEnd > leftEnd
+      ? 'irbbb'
+      : 'normal'
+  return paths.leftBundle.start > paths.rightBundle.start && leftEnd > rightEnd ? 'ilbbb' : 'normal'
+}
+
 export function simulateConduction(
   baseline: Rhythm,
   parameters: NetworkParameters,
-): Rhythm & { condition: ExperimentClock['condition'] } {
+): Omit<ExperimentClock, 'free' | 'baseline'> {
   const { rr, bpm, fromRef: at } = baseline
   const activation = activate(bpm, parameters)
   const { pStart } = activation
-  const condition =
-    parameters.block === 'rightBundle'
-      ? 'rbbb'
-      : parameters.block === 'leftBundle'
-        ? 'lbbb'
-        : 'normal'
+  const condition = template(parameters, activation)
   const electrical = eventClock(baseline, activation, false)
   const motion =
     !pStart && activation.qrsStart === baseline.activation.qrsStart
@@ -133,7 +159,8 @@ export function simulateConduction(
     const atria = pStart ? baseline.state(ms - pStart) : sinus
     ventricles.A = atria.A
     ventricles.at = atria.at
-    const late = condition === 'normal' ? null : withRightDelay(ventricles, baseline).rv
+    const late =
+      condition === 'rbbb' || condition === 'lbbb' ? withRightDelay(ventricles, baseline).rv : null
     if (motion && local !== undefined) {
       // Both sides experienced the proximal time warp, including the
       // chamber subsequently sampled on its own delayed mechanical clock.

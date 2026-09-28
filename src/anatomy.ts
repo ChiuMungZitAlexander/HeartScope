@@ -94,7 +94,8 @@ void main(){
   gl_Position=projectionMatrix*mv;
 }`
 const fragmentShader = `
-uniform float ms, pEnd, recoveryRef, excitement, ten, A, delayedSide;
+uniform float ms, atrialMs, pEnd, recoveryRef, excitement, ten, A, delayedSide;
+uniform bool dropped;
 uniform vec4 atrialTimes, rightTimes, leftTimes, posteriorTimes, slowTimes;
 // Each region has a fitted progression along two consecutive paths.
 // The gap between the middle timestamps is a relay or a route delay.
@@ -161,7 +162,10 @@ void main(){
     float ra=mix(atrialTimes.x,atrialTimes.y,radial/78.);
     float la=mix(atrialTimes.z,atrialTimes.w,radial/94.);
     float lag=atr?min(pEnd,mix(ra,la,smoothstep(590.,710.,origin.x))):mix(fast,slow,late);
-    float activeWave=wave(ms-lag,atr?18.:14.)*smoothstep(-5.,2.,ms-lag);
+    // Independent clocks allow an escape QRS to continue across the next P.
+    // No new depolarization on a dropped beat, but the previous T can overlap.
+    float age=(atr?atrialMs:ms)-lag;
+    float activeWave=(dropped && !atr)?0.:wave(age,atr?18.:14.)*smoothstep(0.,2.,age);
     float recover=atr?0.:wave(recoveryRef-381.-(origin.y-555.)*.145-20.*late,31.);
     float f=kind<2.5?1.:.46;
     c=mix(c,vec3(1.,.75,.27),mix(.65,.95,late)*f*activeWave);
@@ -249,6 +253,8 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
     delayedSide: { value: 0 },
     rvKTE: { value: new T.Vector3() },
     ms: { value: 0 },
+    atrialMs: { value: 0 },
+    dropped: { value: false },
     pEnd: { value: 0 },
     recoveryRef: { value: 0 },
     atrialTimes: { value: new T.Vector4() },
@@ -331,15 +337,19 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
     clock: Rhythm,
     ms: number,
   ): Project {
-    const { condition, activation } = clock
+    const { condition } = clock
+    const frame = clock.sequence?.frame(ms)
+    const activation = frame?.activation ?? clock.activation
     if (lastActivation !== activation) setActivation(activation)
     const shape = opts.motion ? state : rest
     const move: Point = (x, y, z, type = 0) => point(...deform(x, y, z, type, shape))
     for (const k of ['k', 'A', 'ten', 'early'] as const) u[k].value = shape[k]
     const right = shape.rv ?? shape
     u.rvKTE.value.set(right.k, right.ten, right.early)
-    u.ms.value = ms
-    u.recoveryRef.value = clock.toRef(ms)
+    u.ms.value = frame?.ventricularMs ?? ms
+    u.atrialMs.value = frame?.atrialMs ?? ms
+    u.dropped.value = frame?.dropped ?? false
+    u.recoveryRef.value = frame?.ventricularRef ?? clock.toRef(ms)
     u.delayedSide.value = condition === 'rbbb' ? 1 : condition === 'lbbb' ? -1 : 0
     u.excitement.value = Number(opts.electric)
     cu.opacity.value = opts.opacity
@@ -367,7 +377,7 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
         : { ...state, k: 0, rv: state.rv ? { ...state.rv, k: 0 } : undefined }
       flow.update(fixed, move)
     }
-    drawElectrical(condition, opts.electric, ms, move, activation)
+    drawElectrical(condition, opts.electric, ms, move, frame ?? activation)
     renderer.render(overlay, camera)
     return (coords) => {
       const p = move(...coords)

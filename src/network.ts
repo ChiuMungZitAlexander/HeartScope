@@ -45,6 +45,8 @@ interface PathSettings {
 }
 export interface NetworkParameters {
   readonly block?: Bundle
+  /** Select a delayed-bundle ECG template. The path settings supply the actual delay. */
+  readonly incomplete?: Bundle
   /** Absolute dwell at a relay, overriding its default. SA fires at beat time zero. */
   readonly nodeDelayMs?: Partial<Record<NodeId, number>>
   readonly paths?: Partial<Record<PathId, PathSettings>>
@@ -67,6 +69,12 @@ export interface Activation {
 export class AtrialOverlapError extends RangeError {}
 
 const referenceAV = referencePaths.his.start - referencePaths.internodal.end
+/** AV dwell for a target PR when the atrial and His paths retain their reference speeds. */
+export function avDelayForPR(pr: number) {
+  const { internodal, his } = referencePaths
+  return pr - internodal.end - (his.end - his.start)
+}
+
 function checkFields(value: object, keys?: readonly string[]) {
   if (
     value === null ||
@@ -78,12 +86,16 @@ function checkFields(value: object, keys?: readonly string[]) {
 }
 
 function validate(parameters: NetworkParameters) {
-  checkFields(parameters, ['block', 'nodeDelayMs', 'paths'])
-  const { block, nodeDelayMs = {}, paths = {} } = parameters
+  checkFields(parameters, ['block', 'incomplete', 'nodeDelayMs', 'paths'])
+  const { block, incomplete, nodeDelayMs = {}, paths = {} } = parameters
   checkFields(nodeDelayMs, relays)
   checkFields(paths)
-  if (block !== undefined && block !== 'leftBundle' && block !== 'rightBundle')
-    throw new RangeError('Unknown bundle interruption')
+  if (block !== undefined && incomplete !== undefined)
+    throw new RangeError('Complete and incomplete bundle settings cannot be combined')
+  for (const bundle of [block, incomplete]) {
+    if (bundle !== undefined && bundle !== 'leftBundle' && bundle !== 'rightBundle')
+      throw new RangeError('Unknown bundle branch')
+  }
   for (const [id, delay] of Object.entries(nodeDelayMs)) {
     if (!Number.isFinite(delay) || delay < 0) throw new RangeError(`Invalid node delay at ${id}`)
   }

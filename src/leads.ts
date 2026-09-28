@@ -27,7 +27,9 @@ export const QRS_START = 160,
   R_PRIME = 265,
   LBBB_QS = 215,
   LBBB_NOTCH = 232,
-  LBBB_R = 258
+  LBBB_R = 258,
+  IRBBB_R_PRIME = 229,
+  ILBBB_R = 222
 
 // Independent templates for I, II and V1–V6. The small early positive
 // deflection of V1 precedes its deeper negative deflection. R becomes
@@ -89,6 +91,38 @@ const left: LeftTemplate[] = [
   [0, 0.92, 0.65, 1.14, -0.069, -0.28], // V6
 ]
 
+// Adult examples following ACC/AHA/HRS 2018, Table 3.
+// https://doi.org/10.1161/CIR.0000000000000628
+// Each row gives T amplitude and successive QRS landmarks in reference ms
+// and mV. Both conducting branches finish on the NORMAL_END template clock.
+function morphology(tPeak: number, ...qrs: [ms: number, mv: number][]) {
+  return { tPeak, qrs }
+}
+const incompleteRight = [
+  morphology(0.22, [170, -0.07], [186, 0.78], [202, 0], [219, -0.32]), // I
+  morphology(0.31, [170, -0.08], [188, 1.0], [215, -0.2]), // II
+  morphology(-0.14, [174, 0.22], [201, -0.79], [IRBBB_R_PRIME, 0.7]), // V1
+  morphology(-0.09, [175, 0.32], [202, -0.97], [IRBBB_R_PRIME, 0.59]), // V2
+  morphology(0.32, [182, 0.69], [204, -0.65], [228, 0.18]), // V3
+  morphology(0.39, [185, 1.13], [214, -0.39]), // V4
+  morphology(0.32, [170, -0.08], [186, 1.27], [202, 0], [219, -0.28]), // V5
+  morphology(0.25, [170, -0.09], [187, 1.02], [202, 0], [219, -0.31]), // V6
+]
+
+// Illustrate the LVH voltage pattern with a tall R in aVL (I - II/2),
+// absent lateral q and a late R peak in V4–V6. No change in mesh thickness.
+// https://pmc.ncbi.nlm.nih.gov/articles/PMC1123219/
+const incompleteLeft = [
+  morphology(-0.14, [201, 0.93], [ILBBB_R, 1.22]), // I
+  morphology(0.04, [197, 0.5], [ILBBB_R, 0.12]), // II
+  morphology(0.27, [174, 0.09], [206, -1.15]), // V1
+  morphology(0.36, [175, 0.14], [206, -1.2]), // V2
+  morphology(0.34, [178, 0.28], [206, -1.16]), // V3
+  morphology(0.12, [179, 0.23], [194, -0.15], [ILBBB_R, 0.93]), // V4
+  morphology(-0.2, [201, 1.11], [ILBBB_R, 1.36]), // V5
+  morphology(-0.17, [201, 1.02], [ILBBB_R, 1.27]), // V6
+]
+
 function bell(t: number, center: number, rising: number, falling = rising) {
   const z = (t - center) / (t < center ? rising : falling)
   return Math.exp(-0.5 * z * z)
@@ -100,10 +134,25 @@ function ramp(x: number) {
   return k * k * (3 - 2 * k)
 }
 
+function recovery(t: number, amplitude: number, end: number) {
+  return amplitude * bell(t, 412, 56, 35) * ramp((t - end) / 58) * ramp((512 - t) / 28)
+}
+
+function incompleteBundle(t: number, { tPeak, qrs }: ReturnType<typeof morphology>) {
+  if (t >= NORMAL_END) return recovery(t, tPeak, NORMAL_END)
+  let start = QRS_START,
+    amplitude = 0
+  for (const [end, next] of qrs) {
+    if (t <= end) return amplitude + (next - amplitude) * ramp((t - start) / (end - start))
+    start = end
+    amplitude = next
+  }
+  return amplitude * ramp((NORMAL_END - t) / (NORMAL_END - start))
+}
+
 function bundleRecovery(t: number, st: number, tWave: number) {
   const offset = st * ramp((t - BUNDLE_END + 9) / 9) * (1 - ramp((t - 320) / 63))
-  const recovery = tWave * bell(t, 412, 56, 35) * ramp((t - BUNDLE_END) / 58) * ramp((512 - t) / 28)
-  return offset + recovery
+  return offset + recovery(t, tWave, BUNDLE_END)
 }
 
 function leftBundle(t: number, i: number) {
@@ -125,6 +174,8 @@ function independent(t: number, i: number, condition: Condition) {
     return gate * p * bell(t, i === 3 ? 42 : 49, 19, 20)
   }
   if (t <= QRS_START || t >= 512) return 0
+  if (condition === 'irbbb') return incompleteBundle(t, incompleteRight[i])
+  if (condition === 'ilbbb') return incompleteBundle(t, incompleteLeft[i])
   if (condition === 'lbbb') return leftBundle(t, i)
   let initial = 0
   if (t < NORMAL_END) {
@@ -140,7 +191,7 @@ function independent(t: number, i: number, condition: Condition) {
     return initial + delayed + bundleRecovery(t, st, tWave)
   }
   // Smooth rise from the J point and a steeper return after the T peak.
-  return u * bell(t, 412, 56, 35) * ramp((t - NORMAL_END) / 58) * ramp((512 - t) / 28)
+  return recovery(t, u, NORMAL_END)
 }
 
 export function voltages(t: number, condition: Condition = 'normal') {
