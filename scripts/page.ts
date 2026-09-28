@@ -22,10 +22,11 @@ async function browserBundle(minify: boolean) {
 }
 
 export async function renderPage(minify: boolean) {
-  const [template, main, compare, license, bundle] = await Promise.all([
+  const [template, main, compare, lab, license, bundle] = await Promise.all([
     read('index.html'),
     read('src/styles/main.css'),
     read('src/styles/compare.css'),
+    read('src/styles/lab.css'),
     read('THREE-LICENSE.txt'),
     browserBundle(minify),
   ])
@@ -33,7 +34,7 @@ export async function renderPage(minify: boolean) {
   const replacements = new Map([
     ['{{VERSION}}', label],
     ['{{THREE}}', dependencies.three],
-    ['/* STYLES */', main + '\n' + compare],
+    ['/* STYLES */', main + '\n' + compare + '\n' + lab],
     ['<!--LICENSE-->', license.replaceAll('&', '&amp;').replaceAll('<', '&lt;')],
     ['<!--APP-->', '<script>' + bundle.replace(/<\/script/gi, '<\\/script') + '</script>'],
   ])

@@ -27,10 +27,12 @@
             >同步对照
           </button>
           <button data-scene="normal" aria-pressed="false" title="只看正常传导">正常</button>
-          <button data-scene="blocked" aria-pressed="false" title="只看所选阻滞示例">阻滞</button>
+          <button id="peerScene" data-scene="blocked" aria-pressed="false" title="只看所选阻滞示例">
+            阻滞
+          </button>
         </nav>
         <div id="experiment" role="group" aria-label="传导实验">
-          <label class="choice">
+          <label id="lessonChoice" class="choice">
             <select id="example" aria-label="选择传导阻滞示例">
               <option value="rbbb">右束支阻滞</option>
               <option value="lbbb">左束支阻滞</option>
@@ -53,6 +55,33 @@
             />
             <button id="resetInterval" data-icon="reset" title="恢复默认传导时长"></button>
           </div>
+          <div id="labChoices" hidden>
+            <label class="choice">
+              <select id="labBlock" aria-label="束支阻滞位置">
+                <option value="none">无束支阻滞</option>
+                <option value="rightBundle">右束支阻滞</option>
+                <option value="leftBundle">左束支阻滞</option>
+              </select>
+            </label>
+            <label class="choice">
+              <select
+                id="labSource"
+                aria-label="载入教学示例，替换所有实验参数"
+                title="载入示例会替换所有实验参数"
+              >
+                <option value="" disabled selected>载入示例</option>
+                <option value="rbbb">右束支阻滞</option>
+                <option value="lbbb">左束支阻滞</option>
+                <option value="avb">一度房室阻滞</option>
+              </select>
+            </label>
+          </div>
+          <button id="freeMode" aria-controls="lab" aria-pressed="false" title="进入自由实验">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 3h6M10 3v6l-6 10q-1 2 2 2h12q3 0 2-2L14 9V3M7.5 13h9" />
+            </svg>
+            <span id="modeName">自由实验</span>
+          </button>
         </div>
         <div class="rhythm"><i class="led"></i><span>窦性心律</span></div>
         <div id="rateBox">
@@ -191,11 +220,59 @@
           </div>
         </div>
       </section>
+      <section id="lab" aria-labelledby="labTitle" hidden>
+        <div class="labBody">
+          <div class="labHead">
+            <h2 id="labTitle">自由实验</h2>
+            <button id="labReset" data-icon="reset" title="清除全部传导设置，保留心率">
+              全部复位
+            </button>
+          </div>
+          <div class="labMetrics">
+            <button id="locatePR" title="定位实验侧 QRS 起点">
+              PR <strong id="labPR"></strong> ms <small id="prDelta"></small>
+            </button>
+            <button id="locateQRS" title="定位实验侧 QRS 终点">
+              QRS <strong id="labQRS"></strong> ms <small id="qrsDelta"></small>
+            </button>
+          </div>
+          <div id="labTimes" role="group" aria-label="同一时间轴上的 QRS 区间">
+            <button id="baseTimes">
+              <span>正常</span><i><b></b></i><span></span>
+            </button>
+            <button id="trialTimes">
+              <span>实验</span><i><b></b></i><span></span>
+            </button>
+          </div>
+          <div class="labPick">
+            <label class="choice"
+              ><select id="labTarget" aria-label="选择传导节点或路径"></select
+            ></label>
+            <button id="labClear" title="恢复所选节点或路径的默认参数">单项复位</button>
+          </div>
+          <div class="labControl" id="labSpeedRow">
+            <label for="labSpeed">相对速度</label>
+            <input type="range" id="labSpeed" min="0.5" max="2" step="0.01" value="1" />
+            <output for="labSpeed" id="speedReadout"></output>
+          </div>
+          <div class="labControl">
+            <label for="labDelay" id="delayLabel">节点停留</label>
+            <input type="range" id="labDelay" min="0" max="160" step="1" value="0" />
+            <output for="labDelay" id="delayReadout"></output>
+          </div>
+          <div class="labInspect">
+            <span id="labSpan"></span>
+            <button id="labLocate" title="定位到当前节点或路径的中间时刻">定位此段</button>
+          </div>
+          <p id="labNote"></p>
+        </div>
+        <div id="labError" role="status" hidden></div>
+      </section>
       <div id="shade" hidden></div>
       <aside id="panel" aria-label="心动时相与图层">
         <section id="moment">
           <button id="panelClose" class="ic" title="关闭图层" data-icon="close"></button>
-          <div class="sideCaption">阻滞侧瓣膜</div>
+          <div class="sideCaption" id="sideCaption">阻滞侧瓣膜</div>
           <div class="row">
             <h2 id="phase">心室射血</h2>
             <span id="elapsed">324 ms</span>
@@ -355,13 +432,28 @@
             <tr>
               <th scope="col">传导过程</th>
               <th scope="col">正常</th>
-              <th scope="col">阻滞</th>
+              <th scope="col" id="timingPeer">阻滞</th>
             </tr>
           </thead>
           <tbody id="timingRows"></tbody>
         </table>
         <div>起止时间从窦房结放电起算，单位为 ms。横线表示该路径未参与传导。</div>
       </details>
+      <h3>自由实验</h3>
+      <p>
+        首次进入「自由实验」会复制当前教学示例。选择是否阻断左束支或右束支，再逐项调节节点停留、路径速度和起始延迟。下拉菜单会列出已调的参数。灰色项目本拍不参与传导，恢复通路后会沿用之前的设置。点击实验心脏上的房室结或束支标注可直接选中参数，点击阻滞点可查看游离壁传播。
+      </p>
+      <p>
+        试试「全部复位」后选择左束支阻滞。把房室结停留设为 128 ms，再将阻滞侧游离壁的起始延迟设为 10
+        ms。此时 PR 为 240 ms，QRS 为 150 ms。Δ 表示与正常侧的时长差。点 PR 读数跳到 QRS 起点，点
+        QRS 读数跳到终点。心电图的阴影标出实验侧的 QRS 区间。
+      </p>
+      <p>
+        房室结停留默认随心率变化，手动调节后固定。「单项复位」恢复当前节点或路径的默认值。「全部复位」保留心率，清除所有传导设置。「载入示例」会替换实验设置。「返回教学」会保留实验设置，刷新页面后清除。
+      </p>
+      <p>
+        相对速度以各段参考速度为基准。局部调速可能不改变整段时限。超出单拍时序范围时，页面会提示并保留上次有效值。心电图使用教学模板，不能据此推断阻滞程度。
+      </p>
       <h3>先选一个传导示例</h3>
       <p>
         青色代表正常，橙色代表阻滞。两颗心脏共用心率、时间轴和视角。点击「分步回放」可在关键时刻自动停留，随时拖动波形可接管播放。

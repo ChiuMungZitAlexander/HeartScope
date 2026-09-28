@@ -1,31 +1,45 @@
 import { comparisonMoment, lesson } from './comparison.ts'
-import { presets, type Conduction } from './conduction.ts'
+import { presets, type ComparisonClock, type Conduction } from './conduction.ts'
 import { $, setText } from './dom.ts'
 import { voltages } from './leads.ts'
-import type { PathId, Transit } from './network.ts'
+import type { NodeId, PathId, Transit } from './network.ts'
+
+export const pathNames: Record<PathId, string> = {
+  internodal: '窦房结至房室结',
+  interatrial: '传向左心房',
+  his: '希氏束',
+  rightBundle: '右束支',
+  rightPurkinje: '右室末梢',
+  leftBundle: '左束支主干',
+  leftAnterior: '左前分支',
+  leftPurkinje: '左室前支末梢',
+  leftPosterior: '左后分支',
+  posteriorPurkinje: '左室后支末梢',
+  septum: '传向室间隔',
+  crossing: '跨室间隔传播',
+  freeWall: '阻滞侧游离壁',
+}
+
+export const nodeNames: Record<NodeId, string> = {
+  av: '房室结',
+  his: '希氏束远端',
+  rightApex: '右室心尖',
+  bifurcation: '左束支分叉',
+  leftApex: '左室心尖',
+  posterior: '左后分支末端',
+  septum: '室间隔入口',
+  wall: '游离壁入口',
+}
 
 // Build this read-only comparison only when the user opens the guide.
-export function timingTable(clock: Conduction) {
-  const labels: Record<PathId, string> = {
-    internodal: '窦房结至房室结',
-    interatrial: '传向左心房',
-    his: '希氏束',
-    rightBundle: '右束支',
-    rightPurkinje: '右室末梢',
-    leftBundle: '左束支主干',
-    leftAnterior: '左前分支',
-    leftPurkinje: '左室前支末梢',
-    leftPosterior: '左后分支',
-    posteriorPurkinje: '左室后支末梢',
-    septum: '传向室间隔',
-    crossing: '跨室间隔传播',
-    freeWall: '阻滞侧游离壁',
-  }
+export function timingTable(clock: ComparisonClock) {
   const normal = clock.baseline.activation,
     example = clock.activation
   const rows = $('timingRows')
   rows.replaceChildren()
-  setText('timingCaption', presets[clock.condition].name + ' · ' + clock.bpm + ' 次/分')
+  setText('timingPeer', clock.free ? '实验' : '阻滞')
+  const name = clock.free ? '自由实验' : presets[clock.condition].name
+  setText('timingCaption', name + ' · ' + clock.bpm + ' 次/分')
   function row(label: string, a: Transit | null, b: Transit | null) {
     if (!a && !b) return
     const tr = document.createElement('tr')
@@ -37,9 +51,14 @@ export function timingTable(clock: Conduction) {
       tr.insertCell().textContent = span ? Math.round(span.start) + '–' + Math.round(span.end) : '—'
     rows.append(tr)
   }
-  for (const id of Object.keys(labels) as PathId[]) {
+  for (const id of Object.keys(pathNames) as PathId[]) {
     if (id === 'his') row('房室结停留', normal.nodes.av, example.nodes.av)
-    row(labels[id], normal.paths[id], example.paths[id])
+    row(pathNames[id], normal.paths[id], example.paths[id])
+  }
+  for (const id of Object.keys(nodeNames) as NodeId[]) {
+    const span = example.nodes[id]
+    if (id !== 'av' && span && span.end > span.start)
+      row(nodeNames[id] + '停留', normal.nodes[id], span)
   }
 }
 
@@ -103,7 +122,6 @@ export function lessonPanel(jump: (ms: number, lead?: number) => void) {
     setText('timeOrigin', av ? '距 P 波起点' : '距 QRS 起点')
     setText('metricTitle', av ? 'PR 间期' : 'QRS 时限')
     setText('difference', '相差 ' + delta + ' ms')
-    setText('bandKey', interval + ' 延长 ' + delta + ' ms')
     setText('intervalName', interval)
     setText('intervalValue', String(duration))
     const slider = $('interval')

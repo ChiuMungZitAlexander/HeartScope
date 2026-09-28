@@ -1,5 +1,6 @@
+import { experimentPanel } from './lab.ts'
 import { anatomy } from './anatomy.ts'
-import { conduction, presets, type Example } from './conduction.ts'
+import { conduction, presets, type ComparisonClock, type Example } from './conduction.ts'
 import { lessonPanel, timingTable } from './lesson.ts'
 import { lesson, replayAt, REPLAY_SPEED } from './comparison.ts'
 import { rhythm } from './rhythm.ts'
@@ -55,7 +56,8 @@ const intervals: Record<Example, number> = {
   lbbb: presets.lbbb.initial,
   avb: presets.avb.initial,
 }
-let clock = conduction(rhythm(), 'rbbb')
+let example: Example = 'rbbb'
+let clock: ComparisonClock = conduction(rhythm(), example)
 let refresh = true,
   t = lesson(clock).primary[3],
   playing = false,
@@ -68,19 +70,32 @@ const opts = setupLayers(invalidate)
 function setBPM(value: number) {
   if (tour !== null) play(false)
   const bpm = Math.min(100, Math.max(60, Math.round(value)))
-  const next = conduction(rhythm(bpm), clock.condition, intervals[clock.condition])
-  const ref = (scene === 'normal' ? clock.baseline : clock).toRef(wrap(t, clock.rr))
-  t = (scene === 'normal' ? next.baseline : next).fromRef(ref)
+  const base = rhythm(bpm)
+  const next = clock.free ? lab.changeRate(base) : conduction(base, example, intervals[example])
+  if (!next) {
+    $('bpm').value = String(clock.bpm)
+    return
+  }
+  const timing = scene === 'normal' ? clock.baseline : clock
+  const local = wrap(t, clock.rr)
+  t =
+    local < timing.activation.pStart
+      ? local
+      : (scene === 'normal' ? next.baseline : next).fromRef(timing.toRef(local))
   clock = next
-  panelLesson.configure(clock)
+  if (!clock.free) panelLesson.configure(clock)
   then = null
+  displayRate()
+  invalidate()
+}
+function displayRate() {
+  const bpm = clock.bpm
   $('rateValue').textContent = String(bpm)
   $('bpm').value = String(bpm)
   $('bpm').style.setProperty('--fill', ((bpm - 60) / 40) * 100 + '%')
   $('bpm').setAttribute('aria-valuetext', bpm + ' 次/分')
   $('slower').disabled = bpm === 60
   $('faster').disabled = bpm === 100
-  invalidate()
 }
 $('bpm').oninput = () => setBPM(Number($('bpm').value))
 $('slower').onclick = () => setBPM(clock.bpm - 1)
@@ -101,7 +116,21 @@ const panes: Pane[] = [
     blocked: false,
     labels: annotate($('tags'), seekInBeat, canvas),
   },
-  { canvas: peer, blocked: true, labels: annotate($('tagsB'), seekInBeat, peer) },
+  {
+    canvas: peer,
+    blocked: true,
+    labels: annotate(
+      $('tagsB'),
+      (ms, site) => {
+        if (clock.free && site) {
+          if (site === 'av') lab.choose({ kind: 'node', id: site })
+          else lab.choose({ kind: 'path', id: site })
+        }
+        seekInBeat(ms)
+      },
+      peer,
+    ),
+  },
 ]
 const trace = timeline({
   seek,
@@ -118,6 +147,18 @@ const panelLesson = lessonPanel((ms, lead) => {
   if (lead !== undefined) trace.showKey(lead)
   seekInBeat(ms)
 })
+const lab = experimentPanel(
+  intervals,
+  (next) => {
+    clock = next
+    if (scene === 'normal') setScene('compare')
+    else invalidate()
+  },
+  (ms) => {
+    if (scene === 'normal') setScene('compare')
+    seekInBeat(ms)
+  },
+)
 function invalidate(repaint = true) {
   if (repaint) refresh = true
   if (!request && !document.hidden) request = requestAnimationFrame(frame)
@@ -127,7 +168,7 @@ function frame(now: number) {
   const previousTime = t
   if (playing && then != null) {
     const delta = Math.max(0, now - then)
-    if (tour === null) t += delta * speed
+    if (tour === null || clock.free) t += delta * speed
     else {
       tour += Math.min(delta, 180)
       const step = replayAt(tour, clock)
@@ -158,7 +199,7 @@ function frame(now: number) {
     const right = delayed.rv ?? delayed
     updateValve('tricuspid', right.av)
     updateValve('pulmonary', right.sl)
-    if (scene === 'compare') panelLesson.draw(clock, ms)
+    if (scene === 'compare' && !clock.free) panelLesson.draw(clock, ms)
   }
   trace.draw(delayed ?? s, t, clock, playing)
   if (playing) invalidate(false)
@@ -183,9 +224,8 @@ function seekInBeat(ms: number) {
   seek(t - wrap(t, clock.rr) + ms)
 }
 function jump(ref: number, mechanical = false) {
-  const timing =
-    scene === 'normal' || (mechanical && clock.condition !== 'avb') ? clock.baseline : clock
-  seekInBeat(timing.fromRef(ref))
+  const timing = scene === 'normal' ? clock.baseline : clock
+  seekInBeat(mechanical ? timing.mechanicalTime(ref) : timing.fromRef(ref))
 }
 function step(by: number) {
   seek(t + by)
@@ -275,14 +315,34 @@ function setScene(next: Scene) {
   setText('avName', scene === 'normal' ? '房室瓣' : '二尖瓣')
   setText('slName', scene === 'normal' ? '半月瓣' : '主动脉瓣')
   $('interval').disabled = scene === 'normal'
-  panelLesson.configure(clock)
+  if (!clock.free) panelLesson.configure(clock)
   trace.setScene(scene, clock)
   drawer(false)
   resize()
 }
+$('freeMode').onclick = () => {
+  play(false)
+  const free = !clock.free
+  const previous = clock
+  clock = clock.free ? conduction(clock.baseline, example, intervals[example]) : lab.enter(clock)
+  if (previous.rr !== clock.rr) t = clock.fromRef(previous.toRef(wrap(t, previous.rr)))
+  $('app').classList.toggle('free', free)
+  $('freeMode').setAttribute('aria-pressed', String(free))
+  $('freeMode').title = free ? '返回教学，保留本次实验' : '进入自由实验'
+  setText('modeName', free ? '返回教学' : '自由实验')
+  setText('peerScene', free ? '实验' : '阻滞')
+  $('peerScene').title = free ? '只看实验侧' : '只看所选阻滞示例'
+  setText('sideCaption', free ? '实验侧瓣膜' : '阻滞侧瓣膜')
+  $('labChoices').hidden = $('lab').hidden = !free
+  $('lessonChoice').hidden = $('tuning').hidden = $('lesson').hidden = free
+  displayRate()
+  setScene(scene === 'normal' ? 'compare' : scene)
+  trace.resetCursor()
+}
 $('example').onchange = () => {
   const next = $('example').value
   if (next !== 'avb' && next !== 'lbbb' && next !== 'rbbb') return
+  example = next
   clock = conduction(clock.baseline, next, intervals[next])
   setScene(scene === 'normal' ? 'compare' : scene)
   const [lead, , , time] = lesson(clock).primary
@@ -291,6 +351,7 @@ $('example').onchange = () => {
 }
 function adjustInterval(value: number) {
   if (tour !== null) play(false)
+  if (clock.free) return
   const { condition, baseline } = clock
   intervals[condition] = value
   clock = conduction(baseline, condition, value)
@@ -298,12 +359,13 @@ function adjustInterval(value: number) {
   invalidate()
 }
 $('interval').oninput = () => adjustInterval($('interval').valueAsNumber)
-$('resetInterval').onclick = () => adjustInterval(presets[clock.condition].initial)
+$('resetInterval').onclick = () => adjustInterval(presets[example].initial)
 function replayLabel(active: boolean) {
   $('replay').setAttribute('aria-pressed', String(active))
   $('replayText').textContent = active ? '停止回放' : '分步回放'
 }
 $('replay').onclick = () => {
+  if (clock.free) return
   if (tour !== null) {
     play(false)
     return

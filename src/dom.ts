@@ -7,6 +7,12 @@ interface Controls {
   plot: HTMLCanvasElement
   opacity: HTMLInputElement
   bpm: HTMLInputElement
+  labBlock: HTMLSelectElement
+  labSource: HTMLSelectElement
+  labTarget: HTMLSelectElement
+  labSpeed: HTMLInputElement
+  labDelay: HTMLInputElement
+  labClear: HTMLButtonElement
   example: HTMLSelectElement
   interval: HTMLInputElement
   resetInterval: HTMLButtonElement

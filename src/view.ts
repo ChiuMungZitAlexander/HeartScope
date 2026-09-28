@@ -199,14 +199,17 @@ export function navigation(
   return view
 }
 
+type Site = 'av' | 'rightBundle' | 'leftBundle' | 'freeWall'
 type Annotation = [
   name: string,
   abbr: string,
   coords: Coordinates,
   color: 0 | 1 | 2 | 3,
   ms: number,
+  site?: Site,
 ]
 interface HitBox {
+  site: Site | undefined
   name: string
   x: number
   y: number
@@ -221,6 +224,11 @@ function landmarks(clock: Rhythm) {
   const { condition, activation, fromRef: at } = clock
   const { paths } = activation
   const along = (span: Transit, fraction: number) => span.start + (span.end - span.start) * fraction
+  function lateTime(peak: number) {
+    const time = at(peak),
+      wall = paths.freeWall
+    return wall && (time < wall.start || time > wall.end) ? along(wall, 0.5) : time
+  }
   const chambers: Annotation[] = [
     ['右心房', 'RA', [475, 405, 18], 0, along(paths.internodal, 0.5)],
     ['左心房', 'LA', [875, 431, -45], 1, along(paths.interatrial, 0.83)],
@@ -229,33 +237,33 @@ function landmarks(clock: Rhythm) {
       'RV',
       [527, 699, 84, 1],
       0,
-      paths.rightPurkinje ? along(paths.rightPurkinje, 0.25) : at(R_PRIME),
+      paths.rightPurkinje ? along(paths.rightPurkinje, 0.25) : lateTime(R_PRIME),
     ],
     [
       '左心室',
       'LV',
       [831, 707, 48, 2],
       1,
-      paths.leftPurkinje ? along(paths.leftPurkinje, 0.25) : at(LBBB_R),
+      paths.leftPurkinje ? along(paths.leftPurkinje, 0.25) : lateTime(LBBB_R),
     ],
   ]
   const valves: Annotation[] = [
-    ['三尖瓣', 'TV', [518, 540, -56, 1], 0, at(622)],
-    ['二尖瓣', 'MV', [815, 516, -86, 2], 1, at(622)],
-    ['肺动脉瓣', 'PV', [648, 552, 244, 3], 0, at(324)],
-    ['主动脉瓣', 'AV', [688, 506, 78, 3], 1, at(324)],
+    ['三尖瓣', 'TV', [518, 540, -56, 1], 0, clock.mechanicalTime(622)],
+    ['二尖瓣', 'MV', [815, 516, -86, 2], 1, clock.mechanicalTime(622)],
+    ['肺动脉瓣', 'PV', [648, 552, 244, 3], 0, clock.mechanicalTime(324)],
+    ['主动脉瓣', 'AV', [688, 506, 78, 3], 1, clock.mechanicalTime(324)],
   ]
   const nodes: Annotation[] = [
     ['窦房结', 'SA', SA_NODE, 2, 4],
-    ['房室结', 'AV', AV_NODE, 2, along(activation.nodes.av, 0.75)],
+    ['房室结', 'AV', AV_NODE, 2, along(activation.nodes.av, 0.75), 'av'],
   ]
   const branches: Annotation[] = [
     paths.rightBundle
-      ? ['右束支', 'RBB', BLOCK_SITE, 2, along(paths.rightBundle, 0.25)]
-      : ['阻滞点', 'RBB', BLOCK_SITE, 3, at(R_PRIME)],
-    paths.leftAnterior
-      ? ['左束支', 'LBB', [718, 803, 21], 2, along(paths.leftAnterior, 25 / 37)]
-      : ['阻滞点', 'LBB', LEFT_BLOCK_SITE, 3, at(LBBB_R)],
+      ? ['右束支', 'RBB', BLOCK_SITE, 2, along(paths.rightBundle, 0.25), 'rightBundle']
+      : ['阻滞点', 'RBB', BLOCK_SITE, 3, lateTime(R_PRIME), 'freeWall'],
+    paths.leftBundle
+      ? ['左束支', 'LBB', LEFT_BLOCK_SITE, 2, along(paths.leftBundle, 2 / 3), 'leftBundle']
+      : ['阻滞点', 'LBB', LEFT_BLOCK_SITE, 3, lateTime(LBBB_R), 'freeWall'],
   ]
   return {
     chambers,
@@ -268,7 +276,7 @@ function landmarks(clock: Rhythm) {
 
 export function annotate(
   canvas: HTMLCanvasElement,
-  jump: (ms: number) => void,
+  jump: (ms: number, site?: Site) => void,
   heart = $('heart'),
 ) {
   let lastClock: Rhythm | undefined
@@ -298,7 +306,7 @@ export function annotate(
         : null
   })
   heart.addEventListener('pointerup', (e) => {
-    if (down && down.name === hit(e)?.name) jump(down.ms)
+    if (down && down.name === hit(e)?.name) jump(down.ms, down.site)
     down = null
   })
   heart.addEventListener('pointercancel', () => (down = null))
@@ -337,10 +345,11 @@ export function annotate(
     const size = paired ? (w < 435 ? 11 : 13) : w < 590 ? 12 : w < 850 ? 14 : 16
     const font = '"Avenir Next","PingFang SC","Microsoft YaHei",sans-serif'
     const items = labels
-      .map(([name, abbr, p, i, ms]) => ({
+      .map(([name, abbr, p, i, ms, site]) => ({
         name,
         abbr,
         ms,
+        site,
         pos: project(p),
         marker: i === 3,
         node: p === SA_NODE || p === AV_NODE,
@@ -372,6 +381,7 @@ export function annotate(
           name,
           abbr,
           ms,
+          site,
           pos: [x, y],
           color,
           marker,
@@ -383,6 +393,7 @@ export function annotate(
         const gap = (tx - x) * dir
         if (gap < 8) continue
         clicks.push({
+          site,
           name,
           x: tx + dir * size * name.length * 0.5,
           y: ty + 5,
