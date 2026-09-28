@@ -1,10 +1,10 @@
-# HeartScope v0.4
+# HeartScope v0.4.1
 
 用两颗可旋转的三维心脏，比较正常传导与三种传导阻滞。两侧均为窦性心律，共用心率、时间轴和视角。电传导、12 导联心电图、心肌形变、瓣叶和跨瓣血流随时间一起变化。可离线使用，无需上传数据。
 
 ## 先试一次传导实验
 
-用支持 WebGL 2 的新版桌面浏览器打开 `HeartScope-v0.4.html`。如果拿到的是源码，请先按下方的开发指南构建。
+用支持 WebGL 2 的新版桌面浏览器打开 `HeartScope-v0.4.1.html`。如果拿到的是源码，请先按下方的开发指南构建。
 
 1. 默认暂停在 75 次/分的第 265 ms。青色为正常，橙色为阻滞。观察 V1 的第二个向上波峰 R′，再沿着阴影对照 I 和 V6 的宽 S 波。此时正常侧 QRS 已结束，右束支阻滞侧的右室仍在激动。
 2. 用顶部橙色菜单切换到「左束支阻滞」。先看红叉换到了哪条束支，再点「分步回放」。激动从右室经室间隔传向左室。点击「宽 R 波」可以定格观察 I 和 V6 的切迹。
@@ -16,6 +16,8 @@
 | 完全性右束支传导阻滞（RBBB） | QRS 120–160 ms | 140 ms | V1、I、V6 | 两个 QRS 终点之间的时间 |
 | 完全性左束支传导阻滞（LBBB） | QRS 120–160 ms | 150 ms | V1、I、V6 | 两个 QRS 终点之间的时间 |
 | 一度房室传导阻滞（AVB） | PR 210–250 ms | 240 ms | II、I、V1 | 两个 QRS 起点之间的时间 |
+
+点击右上角的「操作说明与模型来源」，展开「查看当前传导时序」。表格按本拍窦房结放电后的毫秒数列出各段起止时间。以 75 次/分、一度房室阻滞的默认参数为例，正常侧房室结在第 78–126 ms 停留，阻滞侧在第 78–206 ms 停留。两侧希氏束的传播都用时 34 ms，因此 QRS 起点分别是第 160 和 240 ms。
 
 每档相差 5 ms。滑杆旁的复位键只恢复当前示例。每个示例在本次打开页面期间保留自己的时长。手动调参时，暂停的游标保持在原时刻，方便观察同一时刻的变化。切换示例会暂停并定位到重点波形。顶部「同步对照」「正常」「阻滞」可切换双心和单心视图。双心视图下，旋转或缩放任一心脏会带动另一颗。
 
@@ -50,7 +52,7 @@ bun run dev
 | `bun test` | 运行心动时序、心电图、三维运动及离线包测试 |
 | `bun run mesh:check` | 从 OBJ 重算网格，逐字节核对 `heart.json`，保留原文件 |
 | `bun run check` | 运行格式、静态分析、类型、网格及测试检查 |
-| `bun run build` | 生成 `dist/HeartScope-v0.4.html` |
+| `bun run build` | 生成 `dist/HeartScope-v0.4.1.html` |
 | `bun run ci` | 在本地依次完成全部检查和正式构建 |
 
 `index.html` 是模板。构建会将 Three.js、应用脚本、样式、网格和许可嵌入单个 HTML。分发时只需复制 `dist/` 下对应版本的 HTML。仅当网格源文件或处理算法发生变化时才需要执行 `bun run mesh`，并随代码提交更新后的 `heart.json`。
@@ -65,7 +67,8 @@ bun run dev
 | --- | --- |
 | `src/app.ts`、`src/layers.ts`、`src/icons.ts`、`src/dom.ts` | 播放、心率、图层、界面和键盘操作 |
 | `src/cycle.ts`、`src/rhythm.ts` | 心动周期、时钟变换、容积、形变与流量 |
-| `src/conduction.ts` | 三种实验预设、房室与束支传导时间映射、分侧机械时序 |
+| `src/network.ts` | 单拍传导网络、节点停留与路径传播、P 波终点及 QRS 起止时刻 |
+| `src/conduction.ts` | 将示例滑杆换算为网络参数，把计算结果映射到心电图和分侧机械时序 |
 | `src/leads.ts`、`src/signal.ts` | 模拟电压、周期缓存和波形坐标 |
 | `src/comparison.ts`、`src/lesson.ts`、`src/timeline.ts` | 双侧对照、分步回放、波形游标和测量 |
 | `src/anatomy.ts`、`src/view.ts`、`src/model.ts` | 三维渲染、旋转手势、标注联动及网格类型 |
@@ -74,6 +77,36 @@ bun run dev
 | `scripts/page.ts`、`scripts/build.ts`、`scripts/dev.ts` | 共享打包逻辑、离线构建和开发预览 |
 | `scripts/prepare.ts`、`mesh/`、`heart.json` | 网格源文件、处理脚本及量化结果 |
 | `tests/` | Bun 自动化测试 |
+
+### 在代码中调整传导参数
+
+`activate(bpm, parameters)` 从本拍 0 ms 的窦房结放电开始，按上游激动抵达的先后计算每段起止时间。八个中继节点各有独立的停留时间，十三条路径各有独立的起始延迟和相对速度。两条束支并行计算，一条被阻断时，对侧仍可沿室间隔心肌传向阻滞侧。
+
+| 参数 | 含义 |
+| --- | --- |
+| `nodeDelayMs` | 为指定节点设置停留时长，单位为 ms。正常房室结的默认值随心率变化，其他中继节点默认不停留。显式设置会覆盖该节点的默认值。 |
+| `paths[id].delayMs` | 节点释放后，这条路径单独等待的时间，默认为 0 ms。 |
+| `paths[id].speed` | 相对速度，默认为 1。传播耗时等于该路径的参考耗时除以倍率。起始延迟不随倍率缩放。 |
+| `block` | 省略时左右束支都通。可设为 `rightBundle` 或 `leftBundle`，停止对应束支的前向快传导。 |
+
+`activation.nodes` 记录抵达和释放时刻，`activation.paths` 记录传播起止时刻。未启用或无法到达的路径和节点返回 `null`。QRS 从希氏束远端释放时开始，到最后一条参与传导的心室末梢或游离壁路径结束时为止。三维纤维和心肌高亮随各自区域的传导时间变化。心电图仍使用合成模板，按 P 波终点、QRS 起止等关键时刻调整时间轴。
+
+例如，在项目根目录用 Bun 运行下面的 TypeScript，可以把一度房室阻滞的 PR 设定与左束支阻滞的 QRS 设定放在同一拍里。
+
+```ts
+import { presetParameters, simulateConduction } from './src/conduction.ts'
+import { rhythm } from './src/rhythm.ts'
+
+const clock = simulateConduction(rhythm(75), {
+  ...presetParameters('avb', 240),
+  ...presetParameters('lbbb', 150),
+})
+const { qrsStart, qrsEnd, paths } = clock.activation
+console.log(qrsStart, qrsEnd, qrsEnd - qrsStart) // 240 390 150
+console.log(paths.leftBundle) // null
+```
+
+也可直接传入 `{ nodeDelayMs: { av: 60 }, paths: { rightBundle: { speed: 0.8, delayMs: 5 } } }`。速度必须为有限正数，延迟必须为有限非负数。单拍模型要求 P 波在 QRS 开始前结束，QRS 后要为 T 波和下一拍留出时间。超出时序边界的组合会抛出 `RangeError`。页面仍提供三种预设和对应滑杆，组合配置目前通过代码使用。
 
 ## 模型边界
 
