@@ -236,3 +236,17 @@ test('A delayed His relay holds even the short segment before a block', () => {
   assert.deepEqual(arrivals(root, 636, 622, 14), [197])
   assert.deepEqual(arrivals(root, 631, 573, 28), [160, 190, 190])
 })
+
+test('Waiting on the surviving bundle leaves the blocked stub on the His clock', () => {
+  const root = new T.Group()
+  const draw = electricalLayers(T, root, point)
+  const activation = activate(75, {
+    block: 'rightBundle',
+    nodeDelayMs: { his: 30 },
+    paths: { leftBundle: { delayMs: 25 } },
+  })
+  draw('rbbb', true, 215, point, activation)
+  assert.equal(activation.qrsStart, 215)
+  assert.deepEqual(arrivals(root, 636, 622, 14), [197])
+  assert.deepEqual(arrivals(root, 631, 573, 28), [160, 190, 215])
+})

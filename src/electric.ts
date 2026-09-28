@@ -385,11 +385,12 @@ export function makeElectric(
       const transit = paths[id]
       let ms = -1
       if (transit) {
-        // A short proximal stub conducts up to the marker only.
+        // The stub receives the His impulse independently of any waiting
+        // time on the surviving branch.
         const u = (ref - base.start) / (base.end - base.start)
         ms =
           route === 'stub'
-            ? (activation?.qrsStart ?? base.end) + (ref - base.end)
+            ? (activation?.nodes.his.end ?? base.end) + (ref - base.end)
             : transit.start + u * (transit.end - transit.start)
       }
       for (let j = 2 * i; j < 2 * i + 2; j++) {

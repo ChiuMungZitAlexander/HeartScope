@@ -58,10 +58,13 @@ export interface Activation {
   readonly rr: number
   readonly nodes: Schedule<NodeId, 'av' | 'his'>
   readonly paths: Schedule<PathId, 'internodal' | 'interatrial' | 'his'>
+  readonly pStart: number
   readonly pEnd: number
   readonly qrsStart: number
   readonly qrsEnd: number
 }
+
+export class AtrialOverlapError extends RangeError {}
 
 const referenceAV = referencePaths.his.start - referencePaths.internodal.end
 function checkFields(value: object, keys?: readonly string[]) {
@@ -125,13 +128,12 @@ export function activate(bpm: number, parameters: NetworkParameters = {}): Activ
   const av = dwell('av', internodal)
   const his = transit('his', av.end)
   const distalHis = dwell('his', his)
-  const qrsStart = distalHis.end
 
   // A disconnected relay is unreachable, not a second, late fast impulse.
-  const rightBundle = block === 'rightBundle' ? null : transit('rightBundle', qrsStart)
+  const rightBundle = block === 'rightBundle' ? null : transit('rightBundle', distalHis.end)
   const rightApex = rightBundle && dwell('rightApex', rightBundle)
   const rightPurkinje = rightApex && transit('rightPurkinje', rightApex.end)
-  const leftBundle = block === 'leftBundle' ? null : transit('leftBundle', qrsStart)
+  const leftBundle = block === 'leftBundle' ? null : transit('leftBundle', distalHis.end)
   const bifurcation = leftBundle && dwell('bifurcation', leftBundle)
   const leftAnterior = bifurcation && transit('leftAnterior', bifurcation.end)
   const leftPosterior = bifurcation && transit('leftPosterior', bifurcation.end)
@@ -148,16 +150,21 @@ export function activate(bpm: number, parameters: NetworkParameters = {}): Activ
   const wall = crossing && dwell('wall', crossing)
   const freeWall = wall && transit('freeWall', wall.end)
 
+  // Shared waiting time before either route starts is outside the waveform.
+  const pStart = Math.min(internodal.start, interatrial.start)
   const pEnd = Math.max(internodal.end, interatrial.end) + 10
+  const qrsStart = Math.min(rightBundle?.start ?? Infinity, leftBundle?.start ?? Infinity)
   const qrsEnd = Math.max(
     rightPurkinje?.end ?? 0,
     leftPurkinje?.end ?? 0,
     posteriorPurkinje?.end ?? 0,
     freeWall?.end ?? 0,
   )
-  if (pEnd >= qrsStart) throw new RangeError('The sinus template requires P to finish before QRS')
+  if (pEnd >= qrsStart)
+    throw new AtrialOverlapError('The sinus template requires P to finish before QRS')
   return Object.freeze({
     rr,
+    pStart,
     pEnd,
     qrsStart,
     qrsEnd,

@@ -12,6 +12,8 @@ export interface Rhythm {
   readonly rr: number
   fromRef(ref: number): number
   toRef(ms: number): number
+  /** Physical time of a reference phase on the earlier ventricle's motion clock. */
+  mechanicalTime(ref: number): number
   state(ms: number): BeatState
 }
 
@@ -144,5 +146,14 @@ export function rhythm(bpm = 75): Rhythm {
     }
     return s
   }
-  return { condition: 'normal', activation, bpm, rr, toRef, fromRef, state }
+  return {
+    condition: 'normal',
+    activation,
+    bpm,
+    rr,
+    toRef,
+    fromRef,
+    mechanicalTime: fromRef,
+    state,
+  }
 }

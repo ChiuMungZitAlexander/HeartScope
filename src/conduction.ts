@@ -10,7 +10,16 @@ export const presets = {
 } as const
 export type Example = keyof typeof presets
 export type Condition = 'normal' | Example
+export interface ExperimentClock extends Rhythm {
+  readonly free: true
+  readonly condition: 'normal' | 'rbbb' | 'lbbb'
+  readonly baseline: Rhythm
+}
+
+export type ComparisonClock = Conduction | ExperimentClock
+
 export interface Conduction extends Rhythm {
+  readonly free?: false
   readonly condition: Example
   readonly baseline: Rhythm
   readonly interval: 'QRS' | 'PR'
@@ -34,8 +43,10 @@ export function presetParameters(
   }
   const { start, end } = referencePaths.freeWall
   const travel = duration - (start - QRS_START)
+  const block = condition === 'rbbb' ? 'rightBundle' : 'leftBundle'
+  if (travel === end - start) return { block }
   return {
-    block: condition === 'rbbb' ? 'rightBundle' : 'leftBundle',
+    block,
     paths: { freeWall: { speed: (end - start) / travel } },
   }
 }
@@ -44,11 +55,14 @@ export function presetParameters(
 // slopes even when a path is much faster than the calibrated example.
 function eventClock(baseline: Rhythm, activation: Activation, mechanical: boolean) {
   const { fromRef: at, rr } = baseline
-  const { qrsStart, qrsEnd, paths } = activation
+  const { pStart, pEnd, qrsStart, qrsEnd, paths } = activation
   const shift = qrsStart - baseline.activation.qrsStart
-  const map = timeMap(rr, rr)
+  // The ECG template starts at atrial activation. Wall motion, including
+  // filling before the first atrial impulse, still spans the entire beat.
+  const origin = mechanical ? 0 : pStart
+  const map = timeMap(rr, rr - origin)
   let ref = 0,
-    actual = 0
+    actual = origin
   function align(target: number, ms: number, ease = 0.25) {
     const next = at(target)
     const span = next - ref
@@ -65,7 +79,8 @@ function eventClock(baseline: Rhythm, activation: Activation, mechanical: boolea
     actual = ms
     ref = next
   }
-  align(104, mechanical ? Math.min(at(104), activation.pEnd) : activation.pEnd)
+  if (mechanical && pStart) align(48, at(48) + pStart)
+  align(104, mechanical ? Math.min(at(104) + pStart, pEnd) : pEnd)
   // A short AV dwell may end before atrial activation finishes. In that
   // case the P wave and the His path overlap on different tracks.
   if (paths.his.start > actual && paths.his.start < qrsStart)
@@ -79,14 +94,24 @@ function eventClock(baseline: Rhythm, activation: Activation, mechanical: boolea
   }
   // Recover late ventricular spread by T. A proximal delay moves T as well
   // and is recovered during the remainder of the same sinus beat.
-  align(412, at(412) + shift, 0.2)
+  const peak = at(412) + shift
+  // The drawing cache samples every millisecond. Keep at least two samples
+  // between QRS and T peak and avoid collapsing all remaining phases into
+  // a small fraction of one sample at the end of a fast beat.
+  if (peak - qrsEnd < 2 || rr - peak < 0.1 * (rr - at(412)))
+    throw new RangeError('Insufficient time to resolve repolarization and filling')
+  align(412, peak, 0.2)
   align(800, rr, 0.2)
   return map
 }
 
-export function simulateConduction(baseline: Rhythm, parameters: NetworkParameters): Rhythm {
+export function simulateConduction(
+  baseline: Rhythm,
+  parameters: NetworkParameters,
+): Rhythm & { condition: ExperimentClock['condition'] } {
   const { rr, bpm, fromRef: at } = baseline
   const activation = activate(bpm, parameters)
+  const { pStart } = activation
   const condition =
     parameters.block === 'rightBundle'
       ? 'rbbb'
@@ -95,7 +120,7 @@ export function simulateConduction(baseline: Rhythm, parameters: NetworkParamete
         : 'normal'
   const electrical = eventClock(baseline, activation, false)
   const motion =
-    activation.qrsStart === baseline.activation.qrsStart
+    !pStart && activation.qrsStart === baseline.activation.qrsStart
       ? null
       : eventClock(baseline, activation, true)
 
@@ -105,8 +130,9 @@ export function simulateConduction(baseline: Rhythm, parameters: NetworkParamete
     const sinus = baseline.state(ms)
     const local = motion?.toRef(at(sinus.t))
     const ventricles = local === undefined ? sinus : baseline.state(local)
-    ventricles.A = sinus.A
-    ventricles.at = sinus.at
+    const atria = pStart ? baseline.state(ms - pStart) : sinus
+    ventricles.A = atria.A
+    ventricles.at = atria.at
     const late = condition === 'normal' ? null : withRightDelay(ventricles, baseline).rv
     if (motion && local !== undefined) {
       // Both sides experienced the proximal time warp, including the
@@ -128,9 +154,14 @@ export function simulateConduction(baseline: Rhythm, parameters: NetworkParamete
     bpm,
     rr,
     state,
-    fromRef: (ref) => electrical.fromRef(at(ref)),
-    toRef: (ms) => baseline.toRef(electrical.toRef(ms)),
+    mechanicalTime: motion ? (ref) => motion.fromRef(at(ref)) : at,
+    fromRef: (ref) => pStart + electrical.fromRef(at(ref)),
+    toRef: (ms) => baseline.toRef(electrical.toRef(ms - pStart)),
   }
+}
+
+export function freeExperiment(baseline: Rhythm, parameters: NetworkParameters): ExperimentClock {
+  return { ...simulateConduction(baseline, parameters), free: true, baseline }
 }
 
 export function conduction(baseline: Rhythm, condition: Example, duration?: number): Conduction {
