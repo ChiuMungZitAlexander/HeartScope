@@ -1,6 +1,14 @@
 import * as T from 'three'
 import { makeFlow } from './flow.ts'
-import { electricalLayers } from './electric.ts'
+import {
+  electricalLayers,
+  PAC_SITE,
+  PVC_SITE,
+  PAC_AV_RADIUS,
+  PAC_LA_RADIUS,
+  PVC_RADIUS,
+} from './electric.ts'
+import { PVC_QRS_MS } from './leads.ts'
 import type { Rhythm } from './rhythm.ts'
 import type { Activation, Transit } from './network.ts'
 import { deform, type BeatState, type MotionState } from './cycle.ts'
@@ -95,7 +103,8 @@ void main(){
 }`
 const fragmentShader = `
 uniform float ms, atrialMs, pEnd, recoveryRef, excitement, ten, A, delayedSide;
-uniform bool dropped;
+uniform bool dropped, pac, pvc;
+uniform vec3 pacOrigin, pvcOrigin;
 uniform vec4 atrialTimes, rightTimes, leftTimes, posteriorTimes, slowTimes;
 // Each region has a fitted progression along two consecutive paths.
 // The gap between the middle timestamps is a relay or a route delay.
@@ -145,8 +154,8 @@ void main(){
     // In the oblique atlas frame the RV lies at lower x. The slow front
     // travels from the septum out to the free wall, across and behind the apex.
     float right=kind>3.5?1.:(kind>2.5?0.:1.-smoothstep(641.+66.*y,709.+66.*y,origin.x));
-    // Positive selects the RV, negative the LV. Atria always retain the
-    // sinus sequence. Both slow fronts start on the conducting side.
+    // Positive selects the RV, negative the LV. Both slow fronts
+    // start on the conducting side.
     float late=atr?0.:(delayedSide<0.?1.-right:delayedSide*right);
     float travel=delayedSide<0.?(origin.x-653.-22.*y)/305.:(688.+32.*y-origin.x)/282.;
     float transit=clamp(travel,0.,1.);
@@ -162,8 +171,20 @@ void main(){
     float ra=mix(atrialTimes.x,atrialTimes.y,radial/78.);
     float la=mix(atrialTimes.z,atrialTimes.w,radial/94.);
     float lag=atr?min(pEnd,mix(ra,la,smoothstep(590.,710.,origin.x))):mix(fast,slow,late);
+    if(atr && pac){
+      // Calibrate the low atrial wave at the AV node and the LA endpoint.
+      float d=distance(origin,pacOrigin);
+      float avRadius=${PAC_AV_RADIUS};
+      float laRadius=${PAC_LA_RADIUS};
+      lag=d<=avRadius?mix(atrialTimes.x,atrialTimes.y,d/avRadius):
+        min(pEnd,mix(atrialTimes.y,atrialTimes.w,(d-avRadius)/(laRadius-avRadius)));
+    }
+    if(!atr && pvc){
+      // During a PVC the ventricular clock counts from the ectopic QRS.
+      lag=${PVC_QRS_MS.toFixed(1)}*min(1.,distance(origin,pvcOrigin)/${PVC_RADIUS});
+    }
     // Independent clocks allow an escape QRS to continue across the next P.
-    // No new depolarization on a dropped beat, but the previous T can overlap.
+    // A nonconducted P suppresses only the sinus ventricular wave.
     float age=(atr?atrialMs:ms)-lag;
     float activeWave=(dropped && !atr)?0.:wave(age,atr?18.:14.)*smoothstep(0.,2.,age);
     float recover=atr?0.:wave(recoveryRef-381.-(origin.y-555.)*.145-20.*late,31.);
@@ -255,6 +276,10 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
     ms: { value: 0 },
     atrialMs: { value: 0 },
     dropped: { value: false },
+    pac: { value: false },
+    pvc: { value: false },
+    pacOrigin: { value: new T.Vector3(...PAC_SITE) },
+    pvcOrigin: { value: new T.Vector3(...PVC_SITE) },
     pEnd: { value: 0 },
     recoveryRef: { value: 0 },
     atrialTimes: { value: new T.Vector4() },
@@ -346,9 +371,13 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
     for (const k of ['k', 'A', 'ten', 'early'] as const) u[k].value = shape[k]
     const right = shape.rv ?? shape
     u.rvKTE.value.set(right.k, right.ten, right.early)
-    u.ms.value = frame?.ventricularMs ?? ms
+    u.ms.value = frame?.ventricularEctopic
+      ? frame.ventricularMs - activation.qrsStart
+      : (frame?.ventricularMs ?? ms)
     u.atrialMs.value = frame?.atrialMs ?? ms
-    u.dropped.value = frame?.dropped ?? false
+    u.pac.value = frame?.atrialEctopic ?? false
+    u.pvc.value = frame?.ventricularEctopic ?? false
+    u.dropped.value = !!frame?.dropped && !u.pvc.value
     u.recoveryRef.value = frame?.ventricularRef ?? clock.toRef(ms)
     u.delayedSide.value = condition === 'rbbb' ? 1 : condition === 'lbbb' ? -1 : 0
     u.excitement.value = Number(opts.electric)

@@ -222,7 +222,7 @@
   margin-left: auto;
   color: #e8b889;
 }
-#bandKey:before {
+#bandKey:not(.noBand):before {
   content: '';
   width: 14px;
   height: 11px;
@@ -1150,9 +1150,20 @@
 #sequencePlot #ventricularTrack button {
   background: #3e3028;
 }
+#app.premature #ventricularTrack button {
+  padding-inline: 2px;
+  font-size: 10px;
+  min-width: 24px;
+}
 #sequencePlot button.miss {
   color: #ffb39a;
   background: #492a2b;
+}
+#sequencePlot button.ectopic,
+#sequencePlot #ventricularTrack button.ectopic {
+  background: #492a2b;
+  color: #ffbea6;
+  box-shadow: inset 0 0 0 1px #b8644f;
 }
 #sequencePlot button:hover {
   outline: 1px solid currentColor;
@@ -1167,8 +1178,7 @@
 #app.multi #intervalName {
   font-size: 12px;
 }
-#app.multi .pulseValue:before {
-  content: '心房率';
+#rateLabel {
   font-size: 12px;
   color: var(--mint);
 }
@@ -1215,8 +1225,15 @@
   #app.multi #intervalUnit {
     display: none;
   }
-  #app.multi .pulseValue:before {
-    content: '房率';
+  #app.premature #intervalUnit {
+    display: inline;
+    font-size: 11px;
+  }
+  #app.premature #intervalName {
+    font-size: 10px;
+  }
+  #rateLabel {
+    font-size: 10px;
   }
 }
 @media (max-width: 355px) {

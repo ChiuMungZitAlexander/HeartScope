@@ -22,6 +22,7 @@ export const LEADS = Object.freeze([
 ] as const)
 export const QRS_START = 160,
   NORMAL_END = 245,
+  PVC_QRS_MS = 140,
   BUNDLE_END = 300,
   RBBB_END = BUNDLE_END,
   R_PRIME = 265,
@@ -123,6 +124,26 @@ const incompleteLeft = [
   morphology(-0.17, [201, 1.02], [ILBBB_R, 1.27]), // V6
 ]
 
+// Low atrial focus. Negative P′ in II, III and aVF, followed here by a
+// normally conducted QRS. Amplitudes are in I, II, V1–V6 order.
+// https://www.ncbi.nlm.nih.gov/books/NBK559204/
+const prematureP = [0.055, -0.17, 0.092, 0.078, 0.018, -0.04, -0.061, -0.045]
+
+// Right ventricular outflow example. The sequence maps reference 160–245
+// onto PVC_QRS_MS. The sinus P wave, if coincident, is added independently.
+// https://pmc.ncbi.nlm.nih.gov/articles/PMC9589426/
+// https://www.ncbi.nlm.nih.gov/books/NBK547713/
+const prematureVentricle = [
+  morphology(-0.096, [193, 0.26], [224, -0.1]), // I
+  morphology(-0.38, [193, 1.18], [209, 0.94], [231, -0.13]), // II
+  morphology(0.34, [194, -1.21], [215, -0.89]), // V1
+  morphology(0.38, [191, -1.3], [218, -0.88]), // V2
+  morphology(0.32, [178, 0.14], [205, -1.15]), // V3
+  morphology(0.18, [183, 0.55], [211, -0.75]), // V4
+  morphology(-0.24, [193, 1.03], [222, -0.26]), // V5
+  morphology(-0.32, [193, 1.19], [211, 0.87], [232, -0.08]), // V6
+]
+
 function bell(t: number, center: number, rising: number, falling = rising) {
   const z = (t - center) / (t < center ? rising : falling)
   return Math.exp(-0.5 * z * z)
@@ -138,7 +159,7 @@ function recovery(t: number, amplitude: number, end: number) {
   return amplitude * bell(t, 412, 56, 35) * ramp((t - end) / 58) * ramp((512 - t) / 28)
 }
 
-function incompleteBundle(t: number, { tPeak, qrs }: ReturnType<typeof morphology>) {
+function ventricularTemplate(t: number, { tPeak, qrs }: ReturnType<typeof morphology>) {
   if (t >= NORMAL_END) return recovery(t, tPeak, NORMAL_END)
   let start = QRS_START,
     amplitude = 0
@@ -168,14 +189,17 @@ function leftBundle(t: number, i: number) {
 function independent(t: number, i: number, condition: Condition) {
   const [p, q, r, s, u, tr, ts, wr, ws] = sources[i]
   if (t < 104) {
+    if (condition === 'pvc') return 0
     const gate = ramp(t / 14) * ramp((104 - t) / 15)
+    if (condition === 'pac') return gate * prematureP[i] * bell(t, 49, 16, 21)
     // The example P wave in V1 is biphasic.
     if (i === 2) return gate * (p * bell(t, 33, 14) - 0.048 * bell(t, 68, 14))
     return gate * p * bell(t, i === 3 ? 42 : 49, 19, 20)
   }
   if (t <= QRS_START || t >= 512) return 0
-  if (condition === 'irbbb') return incompleteBundle(t, incompleteRight[i])
-  if (condition === 'ilbbb') return incompleteBundle(t, incompleteLeft[i])
+  if (condition === 'pvc') return ventricularTemplate(t, prematureVentricle[i])
+  if (condition === 'irbbb') return ventricularTemplate(t, incompleteRight[i])
+  if (condition === 'ilbbb') return ventricularTemplate(t, incompleteLeft[i])
   if (condition === 'lbbb') return leftBundle(t, i)
   let initial = 0
   if (t < NORMAL_END) {

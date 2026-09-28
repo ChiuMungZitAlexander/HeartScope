@@ -1,9 +1,15 @@
 import { experimentPanel } from './lab.ts'
 import { anatomy } from './anatomy.ts'
 import { conduction, presets, type ComparisonClock, type GuidedClock } from './conduction.ts'
-import { sequences, sequenceClock, type SequenceKind } from './sequence.ts'
+import {
+  sequences,
+  sequenceClock,
+  isSinusRate,
+  isPremature,
+  type SequenceKind,
+} from './sequence.ts'
 import { lessonPanel, timingTable } from './lesson.ts'
-import { lesson, replayAt, REPLAY_SPEED } from './comparison.ts'
+import { lesson, peerName, replayAt, REPLAY_SPEED } from './comparison.ts'
 import { rhythm, type Rhythm } from './rhythm.ts'
 import { wrap } from './signal.ts'
 import { timeline } from './timeline.ts'
@@ -85,9 +91,10 @@ function setBPM(value: number) {
   }
   const timing = scene === 'normal' ? clock.baseline : clock
   const local = wrap(t, clock.rr)
-  // Preserve the independent escape clock when only the atrial rate changes.
+  // Changing the comparison rate must not move an independent clock.
   if (clock.sequence) {
-    if (clock.condition !== 'complete') t = (t / clock.rr) * next.rr
+    if (clock.condition !== 'complete' && !isSinusRate(clock.condition))
+      t = (t / clock.rr) * next.rr
   } else {
     t =
       local < timing.activation.pStart
@@ -103,17 +110,25 @@ function setBPM(value: number) {
 function displayRate() {
   const bpm = clock.bpm
   const multi = !!clock.sequence
+  const sinus = isSinusRate(clock.condition)
+  const premature = isPremature(clock.condition)
   $('app').classList.toggle('multi', multi)
-  setText('rhythmName', multi ? '心房率' : '窦性心律')
-  const rateName = multi ? '心房率' : '心率'
+  $('app').classList.toggle('premature', premature)
+  $('bandKey').classList.toggle('noBand', sinus || clock.condition === 'complete')
+  const label = sinus ? '对照' : premature ? '基础' : '心房率'
+  $('rateLabel').hidden = !multi
+  setText('rateLabel', label)
+  const rateName = sinus || premature ? label + '心率' : multi ? '心房率' : '心率'
+  const side = peerName(clock)
+  setText('peerScene', side)
+  $('peerScene').title = '只看' + side + '侧'
+  setText('sideCaption', side + '侧瓣膜')
   $('slower').title = rateName + '减少 1 次/分'
   $('faster').title = rateName + '增加 1 次/分'
-  $('bpm').setAttribute(
-    'aria-label',
-    multi ? '心房率，每分钟窦房结放电次数' : '模拟心率，每分钟心跳次数',
-  )
+  $('bpm').setAttribute('aria-label', rateName + '，单位为次/分')
   $('timeReadout').title = multi ? '当前组内时间和每组时长' : '当前心搏内时间和每拍时长'
-  for (const id of ['normalUnit', 'exampleUnit']) setText(id, multi ? 'bpm' : 'ms')
+  for (const id of ['normalUnit', 'exampleUnit'])
+    setText(id, multi && !sinus && !premature ? 'bpm' : 'ms')
   $('rateValue').textContent = String(bpm)
   $('bpm').value = String(bpm)
   $('bpm').style.setProperty('--fill', ((bpm - 60) / 40) * 100 + '%')
@@ -359,9 +374,6 @@ $('freeMode').onclick = () => {
   $('freeMode').setAttribute('aria-pressed', String(free))
   $('freeMode').title = free ? '返回教学，保留本次实验' : '进入自由实验'
   setText('modeName', free ? '返回教学' : '自由实验')
-  setText('peerScene', free ? '实验' : '阻滞')
-  $('peerScene').title = free ? '只看实验侧' : '只看所选阻滞示例'
-  setText('sideCaption', free ? '实验侧瓣膜' : '阻滞侧瓣膜')
   $('labChoices').hidden = $('lab').hidden = !free
   $('lessonChoice').hidden = $('tuning').hidden = $('lesson').hidden = free
   displayRate()

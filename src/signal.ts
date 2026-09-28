@@ -1,7 +1,7 @@
 // A single source for chart samples, numerical readouts and timing.
 import { LEADS, NORMAL_END, QRS_START, voltages } from './leads.ts'
 import type { Rhythm } from './rhythm.ts'
-import type { AVSequence, SequenceEvent } from './sequence.ts'
+import type { AVSequence, SequenceEvent, SequenceKind } from './sequence.ts'
 
 export type Signals = ReturnType<typeof signals>
 export type GridLayout = 'grid' | 'list' | 'single'
@@ -73,56 +73,87 @@ export function signals(clock: Rhythm) {
   }
 }
 
+// A PAC can conduct a normal QRS. During a PVC a separate sinus P may
+// fail to conduct. Only the actual ectopic wave gets the highlighted band.
+export function sequenceFocus(kind: SequenceKind | undefined, event: SequenceEvent) {
+  if (kind === 'pac') return event.kind === 'p' && !!event.ectopic
+  if (kind === 'pvc') return event.kind === 'qrs' && !!event.ectopic
+  return event.dropped
+}
+
 // P and QRS occupy separate label rows, even when their peaks coincide.
-// Reserve space for nonconducted P waves before filling in ordinary beats.
+// Reserve space for the teaching feature before filling in ordinary beats.
 export function sequenceLabels(
   events: readonly SequenceEvent[],
   start: number,
   span: number,
   width: number,
   pp: number,
+  rhythm?: SequenceKind,
 ) {
-  const labels: { x: number; width: number; text: string; qrs: boolean; dropped: boolean }[] = []
+  const labels: {
+    x: number
+    width: number
+    text: string
+    qrs: boolean
+    dropped: boolean
+    focus: boolean
+  }[] = []
   const compact = (pp * width) / span < 54
   for (const priority of [true, false]) {
-    for (const { time, kind, dropped } of events) {
-      if (dropped !== priority || kind === 't' || time < start || time >= start + span) continue
+    for (const event of events) {
+      const { time, kind } = event
+      const focus = sequenceFocus(rhythm, event)
+      if (focus !== priority || kind === 't' || time < start || time >= start + span) continue
       const qrs = kind === 'qrs'
-      const text = qrs ? 'QRS' : !dropped ? 'P' : compact ? 'P×' : 'P 未下传'
-      const size = qrs ? 25 : !dropped ? 9 : compact ? 17 : 46
+      const dropped = focus && event.dropped
+      let text = qrs ? 'QRS' : 'P'
+      let size = qrs ? 25 : 9
+      if (dropped) {
+        text = compact ? 'P×' : 'P 未下传'
+        size = compact ? 17 : 46
+      } else if (focus) {
+        text = qrs ? '室早' : 'P′'
+        size = qrs ? 24 : 14
+      }
       if (size > width) continue
       const x = Math.max(size / 2, Math.min(width - size / 2, ((time - start) * width) / span))
       if (labels.some((l) => l.qrs === qrs && Math.abs(l.x - x) < (size + l.width) / 2 + 2))
         continue
-      labels.push({ x, width: size, text, qrs, dropped })
+      labels.push({ x, width: size, text, qrs, dropped, focus })
     }
   }
   return labels
 }
 
 export function sequenceActivity(sequence: AVSequence, time: number) {
-  const { atrialMs, ventricularRef: ref, dropped, pr } = sequence.frame(time)
+  const frame = sequence.frame(time)
+  const { atrialMs, ventricularRef: ref, dropped, pr, atrialEctopic, ventricularEctopic } = frame
   const independent = sequence.kind === 'complete'
-  const p = atrialMs < 104
+  const p = atrialMs >= frame.activation.pStart && atrialMs < frame.activation.pEnd
   const qrs = ref >= QRS_START && ref < NORMAL_END
   const t = ref >= 272 && ref < 512
-  const atrium = p ? (dropped ? 'P 波未下传' : 'P 波') : ''
-  const ventricle = qrs ? (independent ? '逸搏 QRS' : 'QRS') : t ? 'T 波' : ''
-  const cue =
-    atrium && ventricle
-      ? atrium + ' · ' + ventricle
-      : atrium ||
-        ventricle ||
-        (dropped
-          ? '本拍未下传'
-          : independent
-            ? '房室分离'
-            : pr !== null && atrialMs < pr
-              ? '房室传导'
-              : ref < 272
-                ? 'ST 段'
-                : '等待下一拍')
-  return { p, qrs, t, feature: independent ? qrs : dropped && p, cue }
+  const missed = dropped && sequence.kind !== 'pvc'
+  let feature = missed && p
+  if (independent) feature = qrs
+  if (sequence.kind === 'tachy' || sequence.kind === 'brady') feature = frame.index === 1 && qrs
+  if (sequence.kind === 'pac') feature = !!atrialEctopic && p
+  if (sequence.kind === 'pvc') feature = !!ventricularEctopic && qrs
+
+  let atrium = '',
+    ventricle = ''
+  if (p) atrium = atrialEctopic ? '房早 P′ 波' : missed ? 'P 波未下传' : 'P 波'
+  if (qrs) ventricle = ventricularEctopic ? '室早 QRS' : independent ? '逸搏 QRS' : 'QRS'
+  if (t) ventricle = ventricularEctopic ? '室早 T 波' : 'T 波'
+  let cue = atrium && ventricle ? atrium + ' · ' + ventricle : atrium || ventricle
+  if (!cue) {
+    if (missed) cue = '本拍未下传'
+    else if (independent) cue = '房室分离'
+    else if (pr !== null && atrialMs < pr) cue = '房室传导'
+    else if (ref < 272) cue = 'ST 段'
+    else cue = ventricularEctopic ? '室早后间歇' : '等待下一拍'
+  }
+  return { p, qrs, t, feature, cue, frame }
 }
 
 export function layoutBoxes(layout: GridLayout, w: number, h: number, selected: number) {

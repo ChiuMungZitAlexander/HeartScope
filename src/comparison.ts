@@ -2,7 +2,7 @@
 // both signals on each axis, in a detail view give each signal its own row.
 import { layoutBoxes, type GridLayout } from './signal.ts'
 import type { ComparisonClock, Condition, GuidedClock, Example } from './conduction.ts'
-import type { SequenceClock } from './sequence.ts'
+import { isPremature, isSinusRate, type SequenceClock } from './sequence.ts'
 import type { BeatState } from './cycle.ts'
 import {
   QRS_START,
@@ -13,6 +13,7 @@ import {
   LBBB_R,
   IRBBB_R_PRIME,
   ILBBB_R,
+  PVC_QRS_MS,
 } from './leads.ts'
 
 export type Scene = 'normal' | 'blocked' | 'compare'
@@ -22,10 +23,21 @@ type Explanation = [title: string, description: string]
 
 const bundleLeads = [6, 0, 11] // V1, I, V6
 const avLeads = [1, 0, 6] // II, I, V1
+const ectopicLeads = [1, 6, 11] // II, V1, V6
+const rhythmNames = { tachy: '窦速', brady: '窦缓', pac: '房早', pvc: '室早' }
+export function peerName(clock: ComparisonClock) {
+  if (clock.free) return '实验'
+  const id = clock.condition
+  return isSinusRate(id) || isPremature(id) ? rhythmNames[id] : '阻滞'
+}
 export const hasBundleBlock = (condition: Condition) => condition === 'rbbb' || condition === 'lbbb'
 export const incomplete = (condition: Condition) => condition === 'irbbb' || condition === 'ilbbb'
 export const keyLeads = (condition: Condition) =>
-  hasBundleBlock(condition) || incomplete(condition) ? bundleLeads : avLeads
+  hasBundleBlock(condition) || incomplete(condition)
+    ? bundleLeads
+    : isPremature(condition)
+      ? ectopicLeads
+      : avLeads
 
 export function traceBoxes(
   layout: Layout,
@@ -89,6 +101,29 @@ function sequenceLesson(clock: SequenceClock) {
   const { sequence, rr, condition } = clock
   const events = sequence.group(0)
   const q = events.filter((e) => e.kind === 'qrs')
+  if (isSinusRate(condition)) {
+    const findings: Finding[] = [
+      [1, 'II', '窦性 P 波', events[0].time],
+      [1, 'II', condition === 'tachy' ? 'RR 缩短' : 'RR 延长', q[1].time],
+      [1, 'II', '规则下传', q[2].time],
+    ]
+    return { findings, primary: findings[1] }
+  }
+  if (isPremature(condition)) {
+    const findings: Finding[] =
+      condition === 'pac'
+        ? [
+            [1, 'II', '提前的 P′', events.find((e) => e.kind === 'p' && e.ectopic)!.time],
+            [1, 'II', '窄 QRS', q[2].time],
+            [1, 'II', '不完全代偿', q[3].time],
+          ]
+        : [
+            [1, 'II', '宽 QRS', q[2].time],
+            [1, 'II', '反向 T 波', sequence.jump(q[2].time, 412)],
+            [1, 'II', '完全代偿', q[3].time],
+          ]
+    return { findings, primary: findings[0] }
+  }
   const findings: Finding[] =
     condition === 'complete'
       ? [
@@ -157,6 +192,21 @@ export function traceHighlight(clock: ComparisonClock) {
   if (clock.sequence) {
     const escape = clock.condition === 'complete'
     const [lead, , , time] = lesson(clock).primary
+    if (isSinusRate(clock.condition) || isPremature(clock.condition)) {
+      const { condition, sequence } = clock
+      const event = sequence.group(0).find((e) => e.time === time)!
+      const sinus = isSinusRate(condition)
+      const label = condition === 'pac' ? '提前的 P′ 波' : '室早宽 QRS'
+      return {
+        start: event.start,
+        end: event.end,
+        time,
+        lead,
+        button: sinus ? 'RR' : peerName(clock),
+        title: sinus ? '定位第二个窦性 QRS' : '定位' + label,
+        legend: sinus ? '示例 RR ' + Math.round(60000 / sequence.value) + ' ms' : label,
+      }
+    }
     const start = time - (escape ? 33 : 49)
     return {
       start,
@@ -189,8 +239,86 @@ export function traceHighlight(clock: ComparisonClock) {
 }
 
 function sequenceMoment(ms: number, clock: SequenceClock): Explanation {
-  const { atrialMs, ventricularMs, ventricularRef, activation, index, pr, dropped } =
-    clock.sequence.frame(ms)
+  const {
+    atrialMs,
+    ventricularMs,
+    ventricularRef,
+    activation,
+    index,
+    pr,
+    dropped,
+    atrialEctopic,
+    ventricularEctopic,
+  } = clock.sequence.frame(ms)
+  const { condition, rr, sequence } = clock
+  if (isSinusRate(condition)) {
+    const fast = condition === 'tachy'
+    if (atrialMs < 104)
+      return [
+        '窦房结起搏',
+        '示例侧每分钟发出 ' + sequence.value + ' 次激动。沿 II 导联看，每个 P 波后都有一个窄 QRS。',
+      ]
+    if (index >= 2 && atrialMs < activation.qrsEnd)
+      return ['逐拍下传', '本例每个 P 波都经房室结传向心室。连续比较相邻的 R 峰，间距保持一致。']
+    return [
+      fast ? 'RR 间期缩短' : 'RR 间期延长',
+      '正常侧 RR 为 ' +
+        Math.round(rr) +
+        ' ms，示例侧为 ' +
+        Math.round(activation.rr) +
+        ' ms。同一段时间内，示例侧的心搏' +
+        (fast ? '更多。' : '更少。'),
+    ]
+  }
+  if (isPremature(condition)) {
+    const pac = condition === 'pac'
+    const coupling = (rr * sequence.value) / 100
+    if (atrialEctopic) {
+      if (atrialMs < activation.qrsStart)
+        return [
+          '房性早搏',
+          coupling < clock.baseline.fromRef(512)
+            ? '本例 II 导联的 P′ 分量向下。它与上一拍的 T 波重叠，可能只在 T 波上留下切迹。'
+            : '心房异位起点提前放电。本例 II 导联的 P′ 向下，距离上个 P 波起点 ' +
+              Math.round(coupling) +
+              ' ms。',
+        ]
+      if (ventricularRef < NORMAL_END)
+        return ['窄 QRS', '房早的激动仍经房室结和两侧束支下传。本例 QRS 时限保持 85 ms。']
+      return ['窦房结重置', '本例从提前出现的 P′ 重新计时，再过一个基础周期出现下一次窦性 P 波。']
+    }
+    if (ventricularEctopic) {
+      if (ventricularRef < NORMAL_END)
+        return [
+          '室性早搏',
+          '激动从右室异位起点发出，没有引发它的 P 波。本例 QRS 增宽至 ' + PVC_QRS_MS + ' ms。',
+        ]
+      if (ventricularRef >= 272 && ventricularRef < 512)
+        return ['反向 T 波', '本例 II 导联的室早主波向上，随后的 T 波向下。窦房结仍按原节律放电。']
+      return [
+        '等待下一次下传',
+        '室早附近的窦性 P 波没有引出另一个 QRS。观察下一个窦性 QRS 何时出现。',
+      ]
+    }
+    if (index === 3)
+      return pac
+        ? [
+            '不完全代偿间歇',
+            '房早前后两次窦性搏动相隔 ' +
+              Math.round(rr + coupling) +
+              ' ms，短于两个基础周期（' +
+              Math.round(2 * rr) +
+              ' ms）。',
+          ]
+        : [
+            '完全代偿间歇',
+            '室早前后两个窦性 QRS 起点相隔 ' + Math.round(2 * rr) + ' ms，恰好是两个基础周期。',
+          ]
+    return [
+      '窦性节律',
+      '先看前两拍。相邻窦性搏动间隔 ' + Math.round(rr) + ' ms，再观察第三拍从哪里提前发出。',
+    ]
+  }
   if (clock.condition === 'complete') {
     if (
       ventricularRef < NORMAL_END ||
@@ -398,8 +526,27 @@ export function replayAt(elapsed: number, clock: GuidedClock) {
       .map((e) => [e.time < span ? e.time : e.start, e.dropped ? 1700 : 750])
       .sort((a, b) => a[0] - b[0])
     // Stay through the pause, then show conduction resuming in the next group.
-    if (clock.condition !== 'complete')
+    if (clock.condition === 'mobitz1' || clock.condition === 'mobitz2')
       stops.push([span - 150, 800], [clock.sequence.jump(span, 193), 1100])
+    if (isPremature(clock.condition)) {
+      const { findings } = lesson(clock)
+      const last = findings[2][3]
+      const highlights = group(0)
+        .filter((e) => !e.dropped && e.time < findings[0][3])
+        .map((e) => [e.time, 550])
+      return replaySteps(
+        elapsed,
+        0,
+        [
+          ...highlights,
+          [findings[0][3], 1600],
+          [findings[1][3], 1250],
+          [last - 300, 950],
+          [last, 1400],
+        ],
+        0.25,
+      )
+    }
     return replaySteps(elapsed, 0, stops, 0.25)
   }
   const { condition, fromRef: ms, normalEnd, end } = clock

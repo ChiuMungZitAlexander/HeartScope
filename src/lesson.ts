@@ -1,10 +1,46 @@
-import { sequences, type SequenceClock } from './sequence.ts'
+import {
+  sequences,
+  isPremature,
+  isSinusRate,
+  type SequenceClock,
+  type SequenceEvent,
+  type SequenceKind,
+} from './sequence.ts'
 import { wrap } from './signal.ts'
 import { comparisonMoment, lesson, incomplete } from './comparison.ts'
 import { presets, type ComparisonClock, type GuidedClock } from './conduction.ts'
 import { $, setText } from './dom.ts'
 import { voltages } from './leads.ts'
 import type { NodeId, PathId, Transit } from './network.ts'
+
+function eventName(kind: SequenceKind, e: SequenceEvent) {
+  if (kind === 'complete') return e.kind === 'p' ? 'P 波' : '逸搏 QRS'
+  if (e.kind === 'p') {
+    if (e.ectopic) return '房早 P′'
+    return e.dropped ? '未下传的 P 波' : '窦性 P 波'
+  }
+  if (e.ectopic) return kind === 'pac' ? '房早下传 QRS' : '室早 QRS'
+  return '窦性 QRS'
+}
+
+function marker(clock: SequenceClock, e: SequenceEvent) {
+  const { condition, sequence } = clock
+  const avBlock = condition === 'mobitz1' || condition === 'mobitz2'
+  if (e.kind === 'p') {
+    if (avBlock) return e.dropped ? 'P×' : 'P'
+    return e.ectopic ? 'P′' : 'P'
+  }
+  if (avBlock) return String(sequence.frame(e.time).pr)
+  return condition === 'pvc' && e.ectopic ? '室早' : 'QRS'
+}
+
+function settingName(condition: GuidedClock['condition']) {
+  if (isSinusRate(condition)) return '示例心率'
+  if (isPremature(condition)) return '联律间期占基础周期的百分比'
+  if (condition === 'complete') return '交界性逸搏频率'
+  if (condition === 'mobitz1') return '漏搏前最后一次 PR 间期'
+  return condition === 'avb' || condition === 'mobitz2' ? 'PR 间期' : 'QRS 时限'
+}
 
 export const pathNames: Record<PathId, string> = {
   internodal: '窦房结至房室结',
@@ -43,16 +79,36 @@ export function timingTable(clock: ComparisonClock, time = 0) {
     const seq = clock.sequence
     const escape = clock.condition === 'complete'
     const origin = time - wrap(time, seq.span)
-    setText('timingCaption', sequences[clock.condition].name + ' · 心房率 ' + clock.bpm + ' 次/分')
-    setText('timingLabel', escape ? '电活动' : 'P 波起点')
-    setText('timingNormal', escape ? '起点' : 'PR 间期')
-    setText('timingPeer', escape ? '终点' : 'QRS 起点')
+    const name = sequences[clock.condition].name
+    const sinus = isSinusRate(clock.condition)
+    const premature = isPremature(clock.condition)
+    const times = escape || premature || sinus
+    const rate = sinus ? seq.value : clock.bpm
     setText(
-      'timingNote',
-      escape
-        ? '本组各波起止时间，单位为 ms。P 波和逸搏各自计时，无固定 PR 间期。'
-        : '从本组首个 P 波起算，单位为 ms。横线表示该 P 波未下传。',
+      'timingCaption',
+      name +
+        ' · ' +
+        (sinus ? '示例心率' : premature ? '基础心率' : '心房率') +
+        ' ' +
+        rate +
+        ' 次/分',
     )
+    setText('timingLabel', times ? '电活动' : 'P 波起点')
+    setText('timingNormal', times ? '起点' : 'PR 间期')
+    setText('timingPeer', times ? '终点' : 'QRS 起点')
+    const note = sinus
+      ? '示例侧每个 P 波均下传，RR 间期为 ' + Math.round(60000 / seq.value) + ' ms。'
+      : premature
+        ? (clock.condition === 'pac'
+            ? '从上一个 P 波起点量到 P′ 起点'
+            : '从上一个正常 QRS 起点量到室早 QRS 起点') +
+          '，联律间期为 ' +
+          Math.round((clock.rr * seq.value) / 100) +
+          ' ms。'
+        : escape
+          ? 'P 波和逸搏各自计时，无固定 PR 间期。'
+          : '横线表示该 P 波未下传。'
+    setText('timingNote', '从本组首个 P 波起算，单位为 ms。' + note)
     function add(label: string, first: string, last: string) {
       const row = document.createElement('tr')
       const th = document.createElement('th')
@@ -63,10 +119,10 @@ export function timingTable(clock: ComparisonClock, time = 0) {
       row.insertCell().textContent = last
       rows.append(row)
     }
-    if (escape) {
+    if (times) {
       for (const e of seq.group(origin)) {
         add(
-          e.kind === 'p' ? 'P 波' : '逸搏 QRS',
+          eventName(clock.condition, e),
           String(Math.round(e.start - origin)),
           String(Math.round(e.end - origin)),
         )
@@ -122,7 +178,7 @@ function preview(clock: GuidedClock, lead: number, index: number, time: number) 
         ? [303, 520]
         : [155, 308]
   // Align the two conducted beats at P onset so changes in PR stay visible.
-  const comparePR = clock.sequence && clock.condition !== 'complete'
+  const comparePR = clock.condition === 'mobitz1' || clock.condition === 'mobitz2'
   const start = comparePR
     ? time - wrap(time, clock.rr) - 10
     : clock.sequence
@@ -140,7 +196,7 @@ function preview(clock: GuidedClock, lead: number, index: number, time: number) 
   return (
     'M' +
     samples
-      .map((v, i) => `${i / 2} ${(3 + (16 * (high - v)) / (high - low)).toFixed(1)}`)
+      .map((v, i) => `${i / 2} ${(3 + (16 * (high - v)) / (high - low || 1)).toFixed(1)}`)
       .join(' L')
   )
 }
@@ -174,20 +230,13 @@ export function lessonPanel(jump: (ms: number, lead?: number) => void) {
       const b = document.createElement('button')
       const delta = Math.round(e.start - start)
       b.style.left = (100 * (e.start - start)) / seq.span + '%'
-      b.classList.toggle('miss', e.dropped)
-      const pr = seq.frame(e.time).pr
-      b.textContent = e.dropped ? 'P×' : atrial ? 'P' : pr === null ? 'QRS' : String(pr)
-      b.title =
-        (e.dropped
-          ? '未下传的 P 波'
-          : atrial
-            ? 'P 波'
-            : pr === null
-              ? '交界性逸搏'
-              : 'QRS · PR ' + pr + ' ms') +
-        ' · 起点 ' +
-        delta +
-        ' ms'
+      b.classList.toggle('miss', e.dropped && clock.condition !== 'pvc')
+      b.classList.toggle('ectopic', !!e.ectopic && (atrial || clock.condition === 'pvc'))
+      const label = marker(clock, e)
+      b.textContent = label
+      const pr = !atrial && (clock.condition === 'mobitz1' || clock.condition === 'mobitz2')
+      const title = pr ? 'QRS · PR ' + label + ' ms' : eventName(clock.condition, e)
+      b.title = title + ' · 起点 ' + delta + ' ms'
       b.setAttribute('aria-label', b.title)
       b.onclick = () => jump(e.start)
       const track = atrial ? p : q
@@ -200,7 +249,9 @@ export function lessonPanel(jump: (ms: number, lead?: number) => void) {
     const seq = clock.sequence
     const preset = clock.sequence ? sequences[clock.condition] : presets[clock.condition]
     const duration = clock.sequence ? clock.sequence.value : Math.round(clock.end - clock.start)
-    const unit = condition === 'complete' ? 'bpm' : 'ms'
+    const sinus = isSinusRate(condition)
+    const premature = isPremature(condition)
+    const unit = premature ? '%' : condition === 'complete' || sinus ? 'bpm' : 'ms'
     const { findings: rows } = lesson(clock)
     setText('exampleTitle', preset.name)
     $('heartB').setAttribute(
@@ -211,7 +262,7 @@ export function lessonPanel(jump: (ms: number, lead?: number) => void) {
     setText('intervalUnit', unit)
     setText('intervalValue', String(duration))
     const slider = $('interval')
-    slider.step = incomplete(condition) || condition === 'complete' ? '1' : '5'
+    slider.step = incomplete(condition) || unit !== 'ms' ? '1' : '5'
     slider.min = String(preset.min)
     slider.max = String(preset.max)
     slider.value = String(duration)
@@ -219,26 +270,43 @@ export function lessonPanel(jump: (ms: number, lead?: number) => void) {
       '--fill',
       ((duration - preset.min) / (preset.max - preset.min)) * 100 + '%',
     )
-    slider.setAttribute('aria-valuetext', duration + ' ' + unit)
+    slider.title = premature
+      ? '联律间期占基础周期的比例。比例越小，早搏越早出现。'
+      : preset.interval + '（' + unit + '）'
     slider.setAttribute(
-      'aria-label',
-      preset.name +
+      'aria-valuetext',
+      duration +
         ' ' +
-        (condition === 'complete'
-          ? '交界性逸搏频率'
-          : condition === 'mobitz1'
-            ? '漏搏前最后一次 PR 间期'
-            : preset.interval === 'PR'
-              ? 'PR 间期'
-              : 'QRS 时限'),
+        unit +
+        (premature ? '，约 ' + Math.round((duration * clock.rr) / 100) + ' ms' : ''),
     )
+    slider.setAttribute('aria-label', preset.name + ' ' + settingName(condition))
     $('resetInterval').disabled = duration === preset.initial
     $('resetInterval').title = '恢复默认 ' + preset.interval + ' ' + preset.initial + ' ' + unit
     $('singleBars').hidden = !!seq
     $('sequencePlot').hidden = !seq
     $('replay').title = '以 ' + (seq ? '0.25' : '0.1') + ' 倍速播放，停留在关键时刻'
     groupStart = NaN
-    if (clock.sequence) {
+    if (clock.sequence && (sinus || premature)) {
+      const { value } = clock.sequence
+      const reference = Math.round(clock.rr)
+      const interval = Math.round(sinus ? 60000 / value : (clock.rr * value) / 100)
+      setText('normalMetric', sinus ? 'RR' : '基础周期')
+      setText('exampleMetric', sinus ? 'RR' : '联律间期')
+      setText('normalMs', String(reference))
+      setText('exampleMs', String(interval))
+      setText('metricTitle', sinus ? 'RR 间期' : '早搏后间期')
+      const next = clock.rr * (condition === 'pvc' ? 2 - value / 100 : 1)
+      setText(
+        'difference',
+        sinus
+          ? (condition === 'tachy' ? '缩短 ' : '延长 ') +
+              Math.round(Math.abs(clock.rr - 60000 / value)) +
+              ' ms'
+          : Math.round(next) + ' ms',
+      )
+      destinations = [{ time: 0 }, { time: 0 }]
+    } else if (clock.sequence) {
       const { prs, value } = clock.sequence
       const escape = clock.condition === 'complete'
       const rate = escape ? value : (clock.bpm * (prs.length - 1)) / prs.length
@@ -282,9 +350,27 @@ export function lessonPanel(jump: (ms: number, lead?: number) => void) {
   function draw(clock: GuidedClock, ms: number) {
     const [heading, detail] = comparisonMoment(ms, clock)
     if (clock.sequence) {
-      const { index, dropped, pr } = clock.sequence.frame(ms)
-      setText('timeOrigin', '第 ' + (index + 1) + ' 个 P 波')
-      setText('sinceQRS', dropped ? '未下传' : pr === null ? '房室分离' : 'PR ' + pr + ' ms')
+      const { index, dropped, pr, ventricularEctopic, atrialEctopic } = clock.sequence.frame(ms)
+      const early = ventricularEctopic || atrialEctopic
+      const sinus = isSinusRate(clock.condition)
+      setText(
+        'timeOrigin',
+        early
+          ? '第 3 拍'
+          : '第 ' + (index + 1) + (sinus || isPremature(clock.condition) ? ' 拍' : ' 个 P 波'),
+      )
+      setText(
+        'sinceQRS',
+        sinus
+          ? 'RR ' + Math.round(60000 / clock.sequence.value) + ' ms'
+          : early
+            ? '提前 ' + Math.round(clock.rr * (1 - clock.sequence.value / 100)) + ' ms'
+            : dropped
+              ? '未下传'
+              : pr === null
+                ? '房室分离'
+                : 'PR ' + Math.round(pr) + ' ms',
+      )
       tracks(clock, ms)
     } else {
       const elapsed = Math.round(ms - clock.start)

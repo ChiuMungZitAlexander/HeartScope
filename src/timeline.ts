@@ -1,6 +1,6 @@
 import type { ComparisonClock } from './conduction.ts'
 import { phases } from './cycle.ts'
-import { LEADS, QRS_START, NORMAL_END, BUNDLE_END } from './leads.ts'
+import { LEADS, QRS_START, NORMAL_END, BUNDLE_END, PVC_QRS_MS } from './leads.ts'
 import {
   traceBoxes,
   feature,
@@ -8,8 +8,17 @@ import {
   sideDetail,
   traceHighlight,
   hasBundleBlock,
+  peerName,
 } from './comparison.ts'
-import { signals, wrap, sampleAt, sequenceActivity, sequenceLabels } from './signal.ts'
+import {
+  signals,
+  wrap,
+  sampleAt,
+  sequenceActivity,
+  sequenceLabels,
+  sequenceFocus,
+} from './signal.ts'
+import { isPremature, isSinusRate } from './sequence.ts'
 
 import { $, setText as text, context2d } from './dom.ts'
 import type { BeatState } from './cycle.ts'
@@ -83,7 +92,6 @@ export function timeline(api: TimelineControls) {
   let clock: ComparisonClock, normal: Signals, blocked: Signals
   let highlight: ReturnType<typeof traceHighlight>
   const leads = () => keyLeads(clock.condition)
-  const peerName = () => (clock.free ? '实验' : '阻滞')
   let scene: Scene = 'normal',
     mode = 'fixed',
     layout: Layout = 'grid',
@@ -106,8 +114,10 @@ export function timeline(api: TimelineControls) {
     tap: Tap | null = null
   const regular = { key: 'beat', grid: 'beat', list: '2500', single: 'beat' }
   const groupOption = $('windowSize').querySelector<HTMLOptionElement>('option[value="group"]')!
+  const beatOption = $('windowSize').querySelector<HTMLOptionElement>('option[value="beat"]')!
   let remembered = regular
   let displaySpan = 800
+  let beatSpan = 800
   for (const [i, name] of LEADS.entries()) $('lead').add(new Option(name, String(i)))
   const comparing = () => scene === 'compare'
   const series = (box: TraceBox) => (box.blocked ? blocked : normal)
@@ -116,7 +126,7 @@ export function timeline(api: TimelineControls) {
     const n = format(normal.read(lead, time), digits),
       r = format(blocked.read(lead, time), digits)
     return (
-      (comparing() ? '正常 ' + n + '　' + peerName() + ' ' + r : scene === 'blocked' ? r : n) +
+      (comparing() ? '正常 ' + n + '　' + peerName(clock) + ' ' + r : scene === 'blocked' ? r : n) +
       ' mV'
     )
   }
@@ -233,6 +243,11 @@ export function timeline(api: TimelineControls) {
     clock = newClock
     groupOption.hidden = groupOption.disabled = !clock.sequence
     displaySpan = clock.sequence?.span ?? clock.rr
+    beatSpan =
+      scene !== 'normal' && clock.sequence && isSinusRate(clock.condition)
+        ? 60000 / clock.sequence.value
+        : clock.rr
+    beatOption.textContent = isPremature(clock.condition) ? '参考周期' : '单拍'
     const keys = leads()
     if (layout === 'key' && (followPrimary || !keys.includes(selected))) choose(keys[0])
     $('keyLayout').title = keys.map((i) => LEADS[i]).join('、')
@@ -262,19 +277,36 @@ export function timeline(api: TimelineControls) {
   }
   function detail(s: BeatState, time: number) {
     const timing = scene === 'normal' ? clock.baseline : clock
+    const { p, qrs, t, feature, cue, frame } = activity(time)
     const phase = timing.condition === 'lbbb' && s.rv ? s.rv.phase : s.phase
-    const atrium = timing.sequence && phase >= 2 ? clock.baseline.state(time).phase : -1
-    const overlap = atrium === 0 || atrium === 1
-    const phaseKey = s.phase * 10 + (s.rv?.phase ?? 0) + (overlap ? 100 * (atrium + 1) : 0)
+    // A premature atrial beat resets the atrial clock. In the AV examples
+    // a longer PR delays the ventricle without prolonging atrial contraction.
+    let atrium = -1
+    const atrialEnd = isSinusRate(timing.condition)
+      ? timing.activation.qrsStart
+      : clock.baseline.activation.qrsStart
+    if (frame && phase >= 2 && frame.atrialMs < atrialEnd)
+      atrium = frame.atrialMs < phases[1][0] ? 0 : 1
+    const ectopic = frame?.atrialEctopic ? 1 : frame?.ventricularEctopic ? 2 : 0
+    const phaseKey = s.phase * 10 + (s.rv?.phase ?? 0) + 100 * (atrium + 1) + 1000 * ectopic
     if (lastPhase !== phaseKey) {
       lastPhase = phaseKey
       const [, title, detail] = phases[phase]
-      const [name, explain] = sideDetail(s, timing.condition) ?? [title, detail]
+      const [name, description] = sideDetail(s, timing.condition) ?? [title, detail]
+      let explain = description
+      if (phase === 0 && frame?.atrialEctopic)
+        explain = '本例由心房低位的异位灶提前发出激动，形成 P′ 波。'
+      if (phase === 2 && frame?.ventricularEctopic)
+        explain = '本例由右心室提前发出激动，形成宽大的 QRS 波群。'
+      if (atrium >= 0) {
+        const concurrent = atrium === 0 && frame?.atrialEctopic ? '心房异位激动' : phases[atrium][1]
+        explain += '此时也有' + concurrent + '。'
+      }
       text('phase', name)
-      text('explain', overlap ? explain + '此时也有' + phases[atrium][1] + '。' : explain)
+      text('explain', explain)
       $('miniPhaseText').textContent = name
       stops.forEach((b, i) => {
-        const active = i === phase || (overlap && i === atrium)
+        const active = i === phase || i === atrium
         b.classList.toggle('current', active)
         b.setAttribute('aria-current', active ? 'step' : 'false')
       })
@@ -285,7 +317,6 @@ export function timeline(api: TimelineControls) {
       text(id, open ? '开放' : '关闭')
     }
     if (clock.sequence) stopTitles(time)
-    const { p, qrs, t, feature, cue } = activity(time)
     const waves: Record<string, boolean> = { '49': p, '193': qrs, '412': t, feature }
     for (const b of waveButtons) b.classList.toggle('active', waves[b.dataset.wave ?? ''])
     text('electrical', cue)
@@ -332,6 +363,7 @@ export function timeline(api: TimelineControls) {
                 ? 'T 波　心室复极'
                 : 'TP 段　舒张间期'
     return {
+      frame: undefined,
       p: !beforeP && ref < 104,
       qrs: ref >= QRS_START && ref < stop,
       t: ref >= startT && ref < 512,
@@ -399,7 +431,7 @@ export function timeline(api: TimelineControls) {
       bg.font = '600 ' + (cw < 275 ? 12 : 15) + 'px ' + font
       bg.fillText(LEADS[lead], x0 + (x - x0) * 0.5, mid - 3)
       bg.font = '500 ' + (cw < 275 ? 10 : 11) + 'px ' + font
-      bg.fillText(box.blocked ? peerName() : '正常', x0 + (x - x0) * 0.5, mid + 12)
+      bg.fillText(box.blocked ? peerName(clock) : '正常', x0 + (x - x0) * 0.5, mid + 12)
       if (layout === 'single' && cw > 450 && bh > 110) {
         bg.fillStyle = '#9fb6ce'
         bg.font = '11px ' + font
@@ -461,9 +493,22 @@ export function timeline(api: TimelineControls) {
     for (const label of labels) {
       const x = box.x + label.x
       const y = box.y + (label.qrs ? box.h - 4 : 12)
-      bg.fillStyle = label.dropped ? '#ffd29a' : label.qrs ? '#ffc893' : '#d3dfef'
+      bg.fillStyle = label.focus ? '#ffd29a' : label.qrs ? '#ffc893' : '#d3dfef'
       bg.fillText(label.text, x, y, label.width)
     }
+    if (layout !== 'single' || box.h < 62 || !isSinusRate(clock.condition)) return
+    const spacing = (box.w * beatSpan) / span
+    if (spacing < 120) return
+    const [a, b] = labels.filter((label) => label.qrs)
+    if (!a || !b || Math.abs(b.x - a.x - spacing) > 1) return
+    const middle = box.x + (a.x + b.x) / 2
+    const y = box.y + box.h - 8
+    bg.strokeStyle = '#ffb37088'
+    bg.lineWidth = 1
+    line(bg, box.x + a.x + 17, y, middle - 37, y)
+    line(bg, middle + 37, y, box.x + b.x - 17, y)
+    bg.fillStyle = '#ffc893'
+    bg.fillText('RR ' + Math.round(beatSpan) + ' ms', middle, y + 4, 68)
   }
   function featureLabel(box: TraceBox) {
     if (clock.free || !box.blocked || box.h < 48 || !['key', 'single'].includes(layout)) return
@@ -531,7 +576,7 @@ export function timeline(api: TimelineControls) {
       comparing()
         ? boxes[0].stacked
           ? '双行同步'
-          : '实线正常 · 虚线' + peerName()
+          : '实线正常 · 虚线' + peerName(clock)
         : layout === 'key'
           ? '重点导联'
           : layout === 'grid'
@@ -544,16 +589,18 @@ export function timeline(api: TimelineControls) {
       'scaleText',
       '大格 ' + (major >= 1000 ? major / 1000 + ' s' : major + ' ms') + ' × ' + vertical + ' mV',
     )
-    // Include P peaks just outside the viewport when part of their shaded
-    // interval remains visible. All lead columns share one physical window.
-    const events = clock.sequence?.events(start - 104, start + span + 104)
-    const labels = events && sequenceLabels(events, start, span, boxes[0].w, clock.rr)
+    // Include peaks just outside the viewport when part of their P or
+    // wide QRS band remains visible. All columns share one physical window.
+    const events = clock.sequence?.events(start - PVC_QRS_MS, start + span + PVC_QRS_MS)
+    const labels =
+      events && sequenceLabels(events, start, span, boxes[0].w, beatSpan, clock.sequence?.kind)
+    const bands = events?.filter((e) => sequenceFocus(clock.sequence?.kind, e))
     // The experimental band may belong to the overlaid row. Paint all
     // backgrounds before either trace so the normal line keeps its contrast.
     for (const b of boxes) {
       if (!b.overlay) grid(b, major, vertical)
-      if (events) {
-        if (b.blocked) for (const e of events) if (e.dropped) drawBand(b, e.start, e.end)
+      if (bands) {
+        if (b.blocked) for (const e of bands) drawBand(b, e.start, e.end)
       } else if (b.shade) {
         const { rr } = clock
         for (let origin = start - wrap(start, rr); origin < start + span; origin += rr)
@@ -614,7 +661,7 @@ export function timeline(api: TimelineControls) {
     if (!plot.clientWidth || !plot.clientHeight) return
     if (w !== plot.clientWidth || h !== plot.clientHeight) size()
     const window = remembered[layout]
-    span = window === 'group' ? displaySpan : window === 'beat' ? clock.rr : Number(window)
+    span = window === 'group' ? displaySpan : window === 'beat' ? beatSpan : Number(window)
     let origin = time - wrap(time, span)
     if (mode === 'scroll') {
       if (playing || hold === null || time < hold || time >= hold + span) hold = time - span * 0.86
@@ -643,7 +690,7 @@ export function timeline(api: TimelineControls) {
     const diff = (data: Signals) =>
       format(Math.abs(data.read(selected, b) - data.read(selected, a)), 3)
     const values = comparing()
-      ? '正常 ' + diff(normal) + '  ' + peerName() + ' ' + diff(blocked)
+      ? '正常 ' + diff(normal) + '  ' + peerName(clock) + ' ' + diff(blocked)
       : diff(scene === 'blocked' ? blocked : normal)
     $('measurementText').textContent =
       LEADS[selected] + '   Δt ' + Math.round(Math.abs(b - a)) + ' ms    ΔV ' + values + ' mV'

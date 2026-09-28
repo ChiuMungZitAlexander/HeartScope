@@ -1,17 +1,26 @@
-// Teaching sequences for AV block. An atrial cycle is not necessarily a
+// Multi-beat teaching sequences. An atrial cycle is not necessarily a
 // ventricular cycle. All scheduling is in physical ms, including scrubbing
 // backwards across zero. See the MSD Manual, Atrioventricular Block.
 import { QRS_START, voltages } from './leads.ts'
 import { activate, avDelayForPR, type Activation } from './network.ts'
-import { rhythm, timeMap, type Rhythm } from './rhythm.ts'
+import { rhythm, snapTime, timeMap, type Rhythm } from './rhythm.ts'
 import { wrap } from './signal.ts'
+import { sinusClock } from './sinus.ts'
+import { prematureClock } from './premature.ts'
 
 export const sequences = {
   mobitz1: { name: '二度Ⅰ型房室传导阻滞', interval: '末次 PR', min: 220, max: 300, initial: 260 },
   mobitz2: { name: '二度Ⅱ型房室传导阻滞', interval: 'PR', min: 140, max: 220, initial: 180 },
   complete: { name: '三度房室传导阻滞', interval: '逸搏', min: 40, max: 50, initial: 45 },
+  tachy: { name: '窦性心动过速', interval: '心率', min: 101, max: 150, initial: 120 },
+  brady: { name: '窦性心动过缓', interval: '心率', min: 40, max: 59, initial: 48 },
+  pac: { name: '房性早搏', interval: '联律间期', min: 60, max: 85, initial: 70 },
+  pvc: { name: '室性早搏', interval: '联律间期', min: 60, max: 72, initial: 65 },
 } as const
 export type SequenceKind = keyof typeof sequences
+export const isSinusRate = (kind: string): kind is 'tachy' | 'brady' =>
+  kind === 'tachy' || kind === 'brady'
+export const isPremature = (kind: string): kind is 'pac' | 'pvc' => kind === 'pac' || kind === 'pvc'
 
 export interface SequenceFrame {
   index: number
@@ -21,6 +30,8 @@ export interface SequenceFrame {
   activation: Activation
   pr: number | null
   dropped: boolean
+  atrialEctopic?: boolean
+  ventricularEctopic?: boolean
 }
 
 export interface SequenceEvent {
@@ -29,12 +40,13 @@ export interface SequenceEvent {
   time: number
   end: number
   dropped: boolean
+  ectopic?: boolean
 }
 
 export interface AVSequence {
   readonly kind: SequenceKind
   readonly value: number
-  /** The ECG repeats after this interval, which may exceed the display span. */
+  /** The ECG repeat interval may differ from the display span. */
   readonly period: number
   readonly span: number
   readonly prs: readonly (number | null)[]
@@ -56,11 +68,6 @@ export interface SequenceClock extends Rhythm {
 
 function gcd(a: number, b: number): number {
   return b ? gcd(b, a % b) : a
-}
-
-// After wrapping fractional cycles, a clicked landmark can be a few ulps early.
-function snap(ms: number, target = Math.round(ms)) {
-  return Math.abs(ms - target) < 1e-8 ? target : ms
 }
 
 // Extra time between QRS complexes belongs in filling. Keep contraction
@@ -87,7 +94,9 @@ export function sequenceClock(
   const { rr, bpm } = baseline
   const { min, max } = sequences[kind]
   if (!Number.isInteger(value) || value < min || value > max)
-    throw new RangeError('AV block setting outside the teaching range')
+    throw new RangeError('Rhythm setting outside the teaching range')
+  if (isSinusRate(kind)) return sinusClock(baseline, kind, value)
+  if (isPremature(kind)) return prematureClock(baseline, kind, value)
 
   const independent = kind === 'complete'
   // In Type I the increments shrink as the PR lengthens. Type II keeps
@@ -130,7 +139,7 @@ export function sequenceClock(
   function frame(ms: number): SequenceFrame {
     const index = slot(atrialIndex(ms))
     const pr = prs[index]
-    const atrialMs = snap(wrap(ms, rr))
+    const atrialMs = snapTime(wrap(ms, rr))
     const activation = activations[index]
     return {
       index,
@@ -139,7 +148,7 @@ export function sequenceClock(
       atrialMs,
       dropped: !independent && pr === null,
       ventricularMs: independent
-        ? snap(wrap(ms - onsets[0] + activation.qrsStart, vPeriod), activation.paths.his.start)
+        ? snapTime(wrap(ms - onsets[0] + activation.qrsStart, vPeriod), activation.paths.his.start)
         : atrialMs,
       ventricularRef: ventricularRef(cycle(ms).age),
     }

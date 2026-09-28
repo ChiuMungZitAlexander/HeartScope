@@ -6,6 +6,12 @@ import type { AVSequence } from './sequence.ts'
 import { BUNDLE_END, QRS_START } from './leads.ts'
 import { activate, referencePaths, type Activation } from './network.ts'
 
+// A fractional cycle wrapped across a group boundary can land a few ulps
+// before a landmark. Keep the marker on the intended side of the event.
+export function snapTime(ms: number, target = Math.round(ms)) {
+  return Math.abs(ms - target) < 1e-8 ? target : ms
+}
+
 export interface Rhythm {
   readonly sequence?: AVSequence | undefined
   readonly condition: Condition

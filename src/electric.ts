@@ -1,12 +1,13 @@
 import type { Object3D, Vector3 } from 'three'
-import type { Drawing, Point } from './anatomy.ts'
+import type { Coordinates, Drawing, Point } from './anatomy.ts'
 import type { Condition } from './conduction.ts'
 import type { BeatState } from './cycle.ts'
+import { PVC_QRS_MS } from './leads.ts'
 import { referencePaths, type Activation, type PathId } from './network.ts'
 import type { SequenceFrame } from './sequence.ts'
 
 type Knot = readonly [x: number, y: number, z: number, activationMs: number]
-type Route = PathId | 'stub'
+type Route = PathId | 'stub' | 'pvc'
 interface Sample {
   x: number
   y: number
@@ -30,6 +31,31 @@ export const SA_NODE = [474, 289, 128] as const
 export const AV_NODE = [609, 516, -57] as const
 export const HIS_SITE = [632, 530, -12] as const
 
+// Illustrative foci on the atlas: low RA and the RV near its outflow.
+// The same rest-space distances drive the strips, tissue and click targets.
+// https://www.ncbi.nlm.nih.gov/sites/books/NBK559204/
+// https://pmc.ncbi.nlm.nih.gov/articles/PMC9589426/
+export const PAC_SITE = [432, 573, 11] as const
+export const PVC_SITE = [579, 624, 260] as const
+const leftAtrium = [856, 452, 137] as const
+const posteriorLV = [909, 705, -179] as const
+function distance([x, y, z]: Coordinates, [a, b, c]: Coordinates) {
+  return Math.hypot(x - a, y - b, z - c)
+}
+export const PAC_AV_RADIUS = distance(PAC_SITE, AV_NODE)
+export const PAC_LA_RADIUS = distance(PAC_SITE, leftAtrium)
+export const PVC_RADIUS = distance(PVC_SITE, posteriorLV)
+export function pacDelay(point: Coordinates) {
+  const d = distance(PAC_SITE, point)
+  const av = referencePaths.internodal.end
+  if (d <= PAC_AV_RADIUS) return av * (d / PAC_AV_RADIUS)
+  const u = (d - PAC_AV_RADIUS) / (PAC_LA_RADIUS - PAC_AV_RADIUS)
+  return av + (referencePaths.interatrial.end - av) * u
+}
+export function pvcDelay(point: Coordinates) {
+  return PVC_QRS_MS * Math.min(1, distance(PVC_SITE, point) / PVC_RADIUS)
+}
+
 // Cache by anatomy, never by frame, rate, PR or beat number. All conducted
 // AV beats and both incomplete blocks use the intact geometry.
 export function electricalLayers(THREE: Drawing, root: Object3D, point: Point) {
@@ -47,8 +73,9 @@ export function electricalLayers(THREE: Drawing, root: Object3D, point: Point) {
     if (!visible) return
     const frame = timing && 'activation' in timing ? timing : undefined
     const activation = timing && 'activation' in timing ? timing.activation : timing
+    const specialBeat = frame?.dropped || frame?.atrialEctopic || frame?.ventricularEctopic
     const route =
-      condition === 'rbbb' || condition === 'lbbb' || condition === 'complete' || frame?.dropped
+      condition === 'rbbb' || condition === 'lbbb' || condition === 'complete' || specialBeat
         ? condition
         : 'normal'
     active = layers.get(route)
@@ -72,6 +99,8 @@ export function makeElectric(
   const leftBlocked = condition === 'lbbb'
   const dropped = condition === 'mobitz1' || condition === 'mobitz2'
   const escape = condition === 'complete'
+  const pac = condition === 'pac'
+  const pvc = condition === 'pvc'
   const avBlocked = condition === 'mobitz1' || escape
   const blockSite: readonly [number, number, number] | null = rightBlocked
     ? BLOCK_SITE
@@ -115,7 +144,7 @@ export function makeElectric(
     diameter: number,
     { style = FIBER, tip = false }: { style?: number; tip?: boolean } = {},
   ) {
-    if (dropped && style !== ATRIAL && route !== 'his') style = SILENT
+    if ((dropped && style !== ATRIAL && route !== 'his') || (pvc && style === FIBER)) style = SILENT
     const join = typeof route === 'string' ? Infinity : referencePaths[route[0]].end
     const nodes = knots.map(([x, y, z]) => new THREE.Vector3(x, y, z))
     const curve = new THREE.CatmullRomCurve3(nodes)
@@ -129,6 +158,9 @@ export function makeElectric(
       function append(t: number, ref: number) {
         const u = (i - 1 + t) / (nodes.length - 1)
         const p = curve.getPoint(u)
+        // Curved strips meet the radial wave at each vertex, even between knots.
+        if (pac && style === ATRIAL) ref = pacDelay([p.x, p.y, p.z])
+        if (route === 'pvc') ref = referencePaths.his.end + pvcDelay([p.x, p.y, p.z])
         const ms = style === SILENT ? -1 : ref
         distance += p.distanceTo(prev)
         const width = diameter * (tip ? 1 - 0.69 * u ** 2 : 1 - 0.1 * u)
@@ -158,40 +190,70 @@ export function makeElectric(
     }
     samples[samples.length - 1].last = true
   }
-  path(
-    'internodal',
-    [
-      SA,
-      [471, 363, 139, 14],
-      [468, 433, 148, 26],
-      [485, 462, 187, 35],
-      [523, 470, 204, 42],
-      [550, 478, 154, 51],
-      [558, 483, 82, 60],
-      [565, 487, 25, 67],
-      [580, 490, 3, 70],
-      [598, 500, -25, 74],
-      AV,
-    ],
-    4.7,
-    { style: ATRIAL },
-  )
-  path(
-    'interatrial',
-    [
-      SA,
-      [510, 339, 158, 16],
-      [560, 338, 166, 26],
-      [599, 343, 136, 35],
-      [635, 344, 55, 49],
-      [656, 353, 38, 54],
-      [718, 384, 94, 69],
-      [809, 402, 129, 84],
-      [856, 452, 137, 94],
-    ],
-    4.5,
-    { style: ATRIAL, tip: true },
-  )
+  if (pac) {
+    // Replace both sinus paths. The low focus spreads superiorly in the
+    // atria and reaches the AV node for otherwise normal conduction.
+    const atrial = (points: (readonly [number, number, number])[]) =>
+      points.map((p): Knot => [...p, pacDelay(p)])
+    path('internodal', atrial([PAC_SITE, [475, 541, -24], [539, 503, -46], AV_NODE]), 4.7, {
+      style: ATRIAL,
+    })
+    path('interatrial', atrial([PAC_SITE, [428, 481, 88], [446, 379, 112], [468, 310, 118]]), 4.5, {
+      style: ATRIAL,
+      tip: true,
+    })
+    path(
+      'interatrial',
+      atrial([
+        PAC_SITE,
+        [490, 488, 107],
+        [560, 385, 142],
+        [656, 353, 38],
+        [718, 384, 94],
+        leftAtrium,
+      ]),
+      4.5,
+      {
+        style: ATRIAL,
+        tip: true,
+      },
+    )
+  } else {
+    path(
+      'internodal',
+      [
+        SA,
+        [471, 363, 139, 14],
+        [468, 433, 148, 26],
+        [485, 462, 187, 35],
+        [523, 470, 204, 42],
+        [550, 478, 154, 51],
+        [558, 483, 82, 60],
+        [565, 487, 25, 67],
+        [580, 490, 3, 70],
+        [598, 500, -25, 74],
+        AV,
+      ],
+      4.7,
+      { style: ATRIAL },
+    )
+    path(
+      'interatrial',
+      [
+        SA,
+        [510, 339, 158, 16],
+        [560, 338, 166, 26],
+        [599, 343, 136, 35],
+        [635, 344, 55, 49],
+        [656, 353, 38, 54],
+        [718, 384, 94, 69],
+        [809, 402, 129, 84],
+        [...leftAtrium, 94],
+      ],
+      4.5,
+      { style: ATRIAL, tip: true },
+    )
+  }
 
   // For a dropped type II beat the impulse reaches only proximal His.
   // During AV dissociation a separate impulse starts below the block.
@@ -380,6 +442,19 @@ export function makeElectric(
     ])
   }
 
+  if (pvc) {
+    // A myocardial wave from the RV, not an antegrade His/Purkinje pulse.
+    const spread = (...points: (readonly [number, number, number])[]) =>
+      path(
+        'pvc',
+        [PVC_SITE, ...points].map((p): Knot => [...p, referencePaths.his.end + pvcDelay(p)]),
+        11,
+        { style: MYOCARDIUM },
+      )
+    spread([476, 686, 179], [496, 799, 144], [571, 894, 73], [723, 957, 9])
+    spread([598, 681, 124], [660, 734, -31], [773, 786, -122], posteriorLV)
+    spread([650, 715, 258], [745, 772, 220], [859, 772, 188], [930, 711, 50])
+  }
   const geometry = new THREE.BufferGeometry()
   function dynamicAttr() {
     return new THREE.BufferAttribute(new Float32Array(samples.length * 6), 3).setUsage(
@@ -401,6 +476,12 @@ export function makeElectric(
     for (let i = 0; i < samples.length; i++) {
       const { route, ref, style } = samples[i]
       if (style === SILENT) continue
+      if (route === 'pvc') {
+        const ms = ref + (activation?.qrsStart ?? referencePaths.his.end) - referencePaths.his.end
+        lineData.setY(2 * i, ms)
+        lineData.setY(2 * i + 1, ms)
+        continue
+      }
       const id = route === 'stub' ? 'his' : route
       const base = referencePaths[id]
       const transit = paths[id]
@@ -544,9 +625,10 @@ export function makeElectric(
       material.uniforms.power.value = power
     }
   }
-  const sa = addNode('窦房结', SA, 9.8)
+  const pacemaker = pac ? addNode('房早起点', [...PAC_SITE, 0], 9.8) : addNode('窦房结', SA, 9.8)
   const av = addNode('房室结', AV, 8.5, avBlocked)
   const focus = escape ? addNode('交界性逸搏', junction, 8.5) : null
+  const premature = pvc ? addNode('室早起点', [...PVC_SITE, 160], 10.5) : null
 
   // The marker follows the 3D obstruction but faces the viewer at every angle.
   const marker = blockSite
@@ -604,7 +686,7 @@ export function makeElectric(
     const paths = activation?.paths ?? referencePaths
     const incoming = paths.internodal,
       outgoing = paths.his
-    sa(move, 1 - ramp(5, 62, t) + ramp(rr - 10, rr, t))
+    pacemaker(move, 1 - ramp(5, 62, t) + (pac ? 0 : ramp(rr - 10, rr, t)))
     const rise = ramp(incoming.end, incoming.end + 4, t)
     const scale =
       (outgoing.end - outgoing.start) / (referencePaths.his.end - referencePaths.his.start)
@@ -612,6 +694,10 @@ export function makeElectric(
     if (focus) {
       const age = s.t - outgoing.start
       focus(move, age < 0 ? 0 : 1 - ramp(6, 45, age))
+    }
+    if (premature) {
+      const age = s.t - (activation?.qrsStart ?? referencePaths.his.end)
+      premature(move, age < 0 ? 0 : 1 - ramp(6, 65, age))
     }
     if (marker && blockSite) marker.position.copy(move(...blockSite))
     for (const p of samples) p.current = move(p.x, p.y, p.z)

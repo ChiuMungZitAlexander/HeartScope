@@ -1,5 +1,15 @@
 import * as T from 'three'
-import { AV_NODE, BLOCK_SITE, HIS_SITE, LEFT_BLOCK_SITE, SA_NODE } from './electric.ts'
+import {
+  AV_NODE,
+  BLOCK_SITE,
+  HIS_SITE,
+  LEFT_BLOCK_SITE,
+  PAC_SITE,
+  PVC_SITE,
+  SA_NODE,
+  pacDelay,
+  pvcDelay,
+} from './electric.ts'
 import { $, context2d } from './dom.ts'
 import { LBBB_R, QRS_START, R_PRIME } from './leads.ts'
 import type { Coordinates, LayerOptions, Project } from './anatomy.ts'
@@ -225,6 +235,9 @@ export function landmarks(clock: Rhythm, time = 0) {
   const frame = sequence?.frame(time)
   const activation = frame?.activation ?? clock.activation
   const atrialOrigin = frame ? time - frame.atrialMs : 0
+  const pac = frame?.atrialEctopic
+  const pvc = frame?.ventricularEctopic
+  const pvcOnset = frame && pvc ? time - (frame.ventricularMs - activation.qrsStart) : 0
   const ventricularOrigin =
     sequence && condition === 'complete'
       ? sequence.jump(time, QRS_START) - activation.qrsStart
@@ -238,16 +251,25 @@ export function landmarks(clock: Rhythm, time = 0) {
       wall = paths.freeWall
     return wall && (time < wall.start || time > wall.end) ? along(wall, 0.5) : time
   }
+  const ra = [475, 405, 18] as const,
+    la = [875, 431, -45] as const
+  const rv = [527, 699, 84, 1] as const,
+    lv = [831, 707, 48, 2] as const
   const chambers: Annotation[] = [
-    ['右心房', 'RA', [475, 405, 18], 0, atrialOrigin + along(paths.internodal, 0.5)],
-    ['左心房', 'LA', [875, 431, -45], 1, atrialOrigin + along(paths.interatrial, 0.83)],
+    ['右心房', 'RA', ra, 0, atrialOrigin + (pac ? pacDelay(ra) : along(paths.internodal, 0.5))],
+    ['左心房', 'LA', la, 1, atrialOrigin + (pac ? pacDelay(la) : along(paths.interatrial, 0.83))],
   ]
-  if (!frame?.dropped)
+  if (pvc) {
+    chambers.push(
+      ['右心室', 'RV', rv, 0, pvcOnset + pvcDelay(rv)],
+      ['左心室', 'LV', lv, 1, pvcOnset + pvcDelay(lv)],
+    )
+  } else if (!frame?.dropped)
     chambers.push(
       [
         '右心室',
         'RV',
-        [527, 699, 84, 1],
+        rv,
         0,
         paths.rightPurkinje
           ? ventricularOrigin + along(paths.rightPurkinje, 0.25)
@@ -256,7 +278,7 @@ export function landmarks(clock: Rhythm, time = 0) {
       [
         '左心室',
         'LV',
-        [831, 707, 48, 2],
+        lv,
         1,
         paths.leftPurkinje ? ventricularOrigin + along(paths.leftPurkinje, 0.25) : lateTime(LBBB_R),
       ],
@@ -269,7 +291,9 @@ export function landmarks(clock: Rhythm, time = 0) {
   ]
   const avBlocked = condition === 'complete' || (frame?.dropped && condition === 'mobitz1')
   const nodes: Annotation[] = [
-    ['窦房结', 'SA', SA_NODE, 2, atrialOrigin + 4],
+    pac
+      ? ['房早起点', 'P′', PAC_SITE, 2, atrialOrigin]
+      : ['窦房结', 'SA', SA_NODE, 2, atrialOrigin + 4],
     [
       avBlocked ? '房室阻断' : '房室结',
       'AV',
@@ -301,12 +325,14 @@ export function landmarks(clock: Rhythm, time = 0) {
         ]
       : ['阻滞点', 'LBB', LEFT_BLOCK_SITE, 3, lateTime(LBBB_R), 'freeWall'],
   ]
-  if (condition === 'complete') {
+  if (pvc) {
+    nodes.push(['室早起点', 'PVC', PVC_SITE, 2, pvcOnset])
+  } else if (condition === 'complete') {
     nodes.push(['交界逸搏', 'ESC', HIS_SITE, 2, ventricularOrigin + paths.his.start])
   } else if (frame?.dropped && condition === 'mobitz2') {
     nodes.push(['希氏束阻断', 'His', HIS_SITE, 3, atrialOrigin + along(paths.his, 0.5)])
   }
-  const stopped = frame?.dropped || condition === 'complete'
+  const stopped = frame?.dropped || pvc || condition === 'complete'
   return {
     chambers,
     valves,
@@ -396,7 +422,7 @@ export function annotate(
         site,
         pos: project(p),
         marker: i === 3,
-        node: p === SA_NODE || p === AV_NODE || p === HIS_SITE,
+        node: p === SA_NODE || p === AV_NODE || p === HIS_SITE || p === PAC_SITE || p === PVC_SITE,
         color: ['#79d9ff', '#ffacb8', '#ffd170', '#ff958d'][i],
       }))
       .filter(({ pos: [x, y] }) => x > 4 && x < w - 4 && y > 14 && y < h - 14)
