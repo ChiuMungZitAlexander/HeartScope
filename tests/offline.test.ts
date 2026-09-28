@@ -1,5 +1,7 @@
 import { beforeAll, expect, test } from 'bun:test'
 import { renderPage } from '../scripts/page.ts'
+import { presets } from '../src/conduction.ts'
+import { sequences } from '../src/sequence.ts'
 import model from '../heart.json'
 
 let html: string
@@ -43,4 +45,13 @@ test('playback presets expose the four exact rates and their visible multipliers
     [0.25, '0.25×'],
     [1, '1×'],
   ])
+})
+
+test('The offline lesson selector includes every rhythm while the lab imports single beats only', () => {
+  function options(id: string) {
+    const menu = html.split('id="' + id + '"')[1].split('</select>')[0]
+    return [...menu.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]).sort()
+  }
+  expect(options('example')).toEqual(Object.keys({ ...presets, ...sequences }).sort())
+  expect(options('labSource')).toEqual(Object.keys(presets).sort())
 })
