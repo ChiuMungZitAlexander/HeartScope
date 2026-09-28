@@ -2,10 +2,12 @@
 // 0..800 reference clock. External callers operate in milliseconds at this HR.
 import { beat, type BeatState } from './cycle.ts'
 import type { Condition } from './conduction.ts'
-import { BUNDLE_END } from './leads.ts'
+import { BUNDLE_END, QRS_START } from './leads.ts'
+import { activate, referencePaths, type Activation } from './network.ts'
 
 export interface Rhythm {
   readonly condition: Condition
+  readonly activation: Activation
   readonly bpm: number
   readonly rr: number
   fromRef(ref: number): number
@@ -89,25 +91,24 @@ export function timeMap(end: number, rr: number) {
 }
 
 export function rhythm(bpm = 75): Rhythm {
-  if (!Number.isInteger(bpm) || bpm < 60 || bpm > 100)
-    throw new RangeError('心率需为 60 至 100 之间的整数')
-  const rr = 60000 / bpm
+  const activation = activate(bpm)
+  const { rr } = activation
   const delta = rr - 800
 
   // Illustrative timing, anchored to 75 bpm. Apply the PR trend of Carruthers
   // et al. (PMID 2882775) to AV delay only. Keep ventricular activation (QRS)
   // unchanged. Use the Framingham QT/RR regression slope (PMID 1519533) to
   // shift the late T wave relative to QRS. No measured PR, QT or QTc implied.
-  const prShift = -0.351 * (bpm - 75)
+  const prShift = activation.qrsStart - QRS_START
   const qtShift = 0.154 * delta
   const relaxationShift = 0.05 * delta
   const fillShift = delta - prShift - qtShift - relaxationShift
 
   const { zone, fromRef, toRef, slope } = timeMap(800, rr)
-  zone(95, 0)
-  zone(150, prShift, [
+  zone(activation.pEnd, 0)
+  zone(referencePaths.his.start, prShift, [
     [110, 1],
-    [135, 1],
+    [120, 1],
   ])
   // Keep the full reference QRS at every rate before adapting QT.
   zone(BUNDLE_END, 0)
@@ -143,5 +144,5 @@ export function rhythm(bpm = 75): Rhythm {
     }
     return s
   }
-  return { condition: 'normal', bpm, rr, toRef, fromRef, state }
+  return { condition: 'normal', activation, bpm, rr, toRef, fromRef, state }
 }

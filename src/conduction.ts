@@ -1,5 +1,6 @@
-import { withRightDelay } from './cycle.ts'
+import { withRightDelay, type BeatState } from './cycle.ts'
 import { BUNDLE_END, NORMAL_END, QRS_START } from './leads.ts'
+import { activate, referencePaths, type Activation, type NetworkParameters } from './network.ts'
 import { timeMap, type Rhythm } from './rhythm.ts'
 
 export const presets = {
@@ -18,70 +19,130 @@ export interface Conduction extends Rhythm {
   readonly end: number
 }
 
-// Both hearts sample the same physical millisecond. Only the comparison heart
-// remaps events. The ECG and electrical 3D overlays share this invertible map,
-// while each valve and flow sample uses its ventricle's mechanical state.
-export function conduction(
-  baseline: Rhythm,
+// User-facing intervals are constraints on two specific parts of the network.
+// All other routes continue to use their own speed and node timing.
+export function presetParameters(
   condition: Example,
   duration: number = presets[condition].initial,
-): Conduction {
-  const { min, max, interval } = presets[condition]
+): NetworkParameters {
+  const { min, max } = presets[condition]
   if (!Number.isInteger(duration) || duration < min || duration > max)
-    throw new RangeError(`${interval} 需为 ${min} 至 ${max} 之间的整数`)
-  const { rr, bpm, fromRef: at } = baseline
-  const av = condition === 'avb'
-  const start = av ? 0 : at(QRS_START)
-  const normalEnd = at(av ? QRS_START : NORMAL_END)
-  const end = start + duration
-  const map = timeMap(rr, rr)
-  // AV delay is inserted after P and before His activation. For a bundle
-  // block keep the fast pathways intact and vary the late myocardial spread.
-  // Recover the added time progressively so the next sinus beat stays fixed.
-  const a = av ? at(104) : normalEnd
-  const b = av ? at(126) : at(BUNDLE_END)
-  const delta = end - (av ? normalEnd : b)
-  const release = av ? at(412) : b
-  const finish = av ? rr : at(412)
-  map.zone(a, 0)
-  map.zone(b, delta, [
-    [a + (b - a) / 4, 1],
-    [b - (b - a) / 4, 1],
-  ])
-  if (release > b) map.zone(release, 0)
-  map.zone(finish, -delta, [
-    [release + (finish - release) / 5, 1],
-    [finish - (finish - release) / 5, 1],
-  ])
-  if (finish < rr) map.zone(rr, 0)
+    throw new RangeError(`${presets[condition].interval} 需为 ${min} 至 ${max} 之间的整数`)
+  if (condition === 'avb') {
+    const { internodal, his } = referencePaths
+    return { nodeDelayMs: { av: duration - internodal.end - (his.end - his.start) } }
+  }
+  const { start, end } = referencePaths.freeWall
+  const travel = duration - (start - QRS_START)
+  return {
+    block: condition === 'rbbb' ? 'rightBundle' : 'leftBundle',
+    paths: { freeWall: { speed: (end - start) / travel } },
+  }
+}
 
-  function state(ms: number) {
-    const sinus = baseline.state(ms)
-    if (!av) {
-      // An independent illustrative 30 ms lag on the affected side.
-      const delayed = withRightDelay(sinus, baseline)
-      return condition === 'rbbb' ? delayed : { ...delayed.rv, rv: sinus }
+// Match the synthesized template to the computed landmarks. Keep positive
+// slopes even when a path is much faster than the calibrated example.
+function eventClock(baseline: Rhythm, activation: Activation, mechanical: boolean) {
+  const { fromRef: at, rr } = baseline
+  const { qrsStart, qrsEnd, paths } = activation
+  const shift = qrsStart - baseline.activation.qrsStart
+  const map = timeMap(rr, rr)
+  let ref = 0,
+    actual = 0
+  function align(target: number, ms: number, ease = 0.25) {
+    const next = at(target)
+    const span = next - ref
+    const elapsed = ms - actual
+    if (elapsed <= 0) throw new RangeError('Conduction leaves no time for the next cardiac phase')
+    if (elapsed === span) map.zone(next, 0)
+    else {
+      const ramp = Math.min(ease * span, elapsed / 2)
+      map.zone(next, elapsed - span, [
+        [ref + ramp, 1],
+        [next - ramp, 1],
+      ])
     }
-    const local = map.toRef(at(sinus.t))
-    const ventricles = baseline.state(local)
-    const dt = map.slope(local)
-    ventricles.iflux /= dt
-    ventricles.oflux /= dt
+    actual = ms
+    ref = next
+  }
+  align(104, mechanical ? Math.min(at(104), activation.pEnd) : activation.pEnd)
+  // A short AV dwell may end before atrial activation finishes. In that
+  // case the P wave and the His path overlap on different tracks.
+  if (paths.his.start > actual && paths.his.start < qrsStart)
+    align(referencePaths.his.start, paths.his.start)
+  align(QRS_START, qrsStart)
+  if (!mechanical) {
+    if (paths.freeWall) {
+      align(NORMAL_END, paths.freeWall.start)
+      align(BUNDLE_END, qrsEnd)
+    } else align(NORMAL_END, qrsEnd)
+  }
+  // Recover late ventricular spread by T. A proximal delay moves T as well
+  // and is recovered during the remainder of the same sinus beat.
+  align(412, at(412) + shift, 0.2)
+  align(800, rr, 0.2)
+  return map
+}
+
+export function simulateConduction(baseline: Rhythm, parameters: NetworkParameters): Rhythm {
+  const { rr, bpm, fromRef: at } = baseline
+  const activation = activate(bpm, parameters)
+  const condition =
+    parameters.block === 'rightBundle'
+      ? 'rbbb'
+      : parameters.block === 'leftBundle'
+        ? 'lbbb'
+        : 'normal'
+  const electrical = eventClock(baseline, activation, false)
+  const motion =
+    activation.qrsStart === baseline.activation.qrsStart
+      ? null
+      : eventClock(baseline, activation, true)
+
+  // Only proximal delay shifts both ventricles. The independently illustrated
+  // mechanical lag of the blocked ventricle remains separate from QRS width.
+  function state(ms: number): BeatState {
+    const sinus = baseline.state(ms)
+    const local = motion?.toRef(at(sinus.t))
+    const ventricles = local === undefined ? sinus : baseline.state(local)
     ventricles.A = sinus.A
     ventricles.at = sinus.at
-    return ventricles
+    const late = condition === 'normal' ? null : withRightDelay(ventricles, baseline).rv
+    if (motion && local !== undefined) {
+      // Both sides experienced the proximal time warp, including the
+      // chamber subsequently sampled on its own delayed mechanical clock.
+      const dt = motion.slope(local)
+      ventricles.iflux /= dt
+      ventricles.oflux /= dt
+      if (late) {
+        late.iflux /= dt
+        late.oflux /= dt
+      }
+    }
+    if (!late) return ventricles
+    return condition === 'lbbb' ? { ...late, rv: ventricles } : { ...ventricles, rv: late }
   }
   return {
     condition,
-    baseline,
+    activation,
     bpm,
     rr,
-    interval,
-    start,
-    normalEnd,
-    end,
     state,
-    fromRef: (ref) => map.fromRef(at(ref)),
-    toRef: (ms) => baseline.toRef(map.toRef(ms)),
+    fromRef: (ref) => electrical.fromRef(at(ref)),
+    toRef: (ms) => baseline.toRef(electrical.toRef(ms)),
+  }
+}
+
+export function conduction(baseline: Rhythm, condition: Example, duration?: number): Conduction {
+  const result = simulateConduction(baseline, presetParameters(condition, duration))
+  const av = condition === 'avb'
+  return {
+    ...result,
+    condition,
+    baseline,
+    interval: presets[condition].interval,
+    start: av ? 0 : result.activation.qrsStart,
+    normalEnd: av ? baseline.activation.qrsStart : baseline.activation.qrsEnd,
+    end: av ? result.activation.qrsStart : result.activation.qrsEnd,
   }
 }
