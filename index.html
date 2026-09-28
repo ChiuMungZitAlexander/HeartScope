@@ -347,6 +347,21 @@
         <h2>HeartScope 使用说明</h2>
         <button id="close" class="ic" title="关闭" data-icon="close"></button>
       </div>
+      <details id="timings">
+        <summary>查看当前传导时序</summary>
+        <table>
+          <caption id="timingCaption"></caption>
+          <thead>
+            <tr>
+              <th scope="col">传导过程</th>
+              <th scope="col">正常</th>
+              <th scope="col">阻滞</th>
+            </tr>
+          </thead>
+          <tbody id="timingRows"></tbody>
+        </table>
+        <div>起止时间从窦房结放电起算，单位为 ms。横线表示该路径未参与传导。</div>
+      </details>
       <h3>先选一个传导示例</h3>
       <p>
         青色代表正常，橙色代表阻滞。两颗心脏共用心率、时间轴和视角。点击「分步回放」可在关键时刻自动停留，随时拖动波形可接管播放。

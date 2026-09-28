@@ -2,6 +2,46 @@ import { comparisonMoment, lesson } from './comparison.ts'
 import { presets, type Conduction } from './conduction.ts'
 import { $, setText } from './dom.ts'
 import { voltages } from './leads.ts'
+import type { PathId, Transit } from './network.ts'
+
+// Build this read-only comparison only when the user opens the guide.
+export function timingTable(clock: Conduction) {
+  const labels: Record<PathId, string> = {
+    internodal: '窦房结至房室结',
+    interatrial: '传向左心房',
+    his: '希氏束',
+    rightBundle: '右束支',
+    rightPurkinje: '右室末梢',
+    leftBundle: '左束支主干',
+    leftAnterior: '左前分支',
+    leftPurkinje: '左室前支末梢',
+    leftPosterior: '左后分支',
+    posteriorPurkinje: '左室后支末梢',
+    septum: '传向室间隔',
+    crossing: '跨室间隔传播',
+    freeWall: '阻滞侧游离壁',
+  }
+  const normal = clock.baseline.activation,
+    example = clock.activation
+  const rows = $('timingRows')
+  rows.replaceChildren()
+  setText('timingCaption', presets[clock.condition].name + ' · ' + clock.bpm + ' 次/分')
+  function row(label: string, a: Transit | null, b: Transit | null) {
+    if (!a && !b) return
+    const tr = document.createElement('tr')
+    const th = document.createElement('th')
+    th.scope = 'row'
+    th.textContent = label
+    tr.append(th)
+    for (const span of [a, b])
+      tr.insertCell().textContent = span ? Math.round(span.start) + '–' + Math.round(span.end) : '—'
+    rows.append(tr)
+  }
+  for (const id of Object.keys(labels) as PathId[]) {
+    if (id === 'his') row('房室结停留', normal.nodes.av, example.nodes.av)
+    row(labels[id], normal.paths[id], example.paths[id])
+  }
+}
 
 // Draw the shape of each finding from the same template as the ECG.
 function preview(clock: Conduction, lead: number, index: number) {

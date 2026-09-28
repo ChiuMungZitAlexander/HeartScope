@@ -576,6 +576,38 @@ dialog summary {
   font-size: 13px;
   margin: 12px 0 4px;
 }
+#timings summary {
+  color: var(--mint);
+  font-size: 14px;
+}
+#timings table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 4px 0 8px;
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#timings caption {
+  color: var(--fg);
+  text-align: left;
+  padding: 4px 0;
+}
+#timings th,
+#timings td {
+  border-bottom: 1px solid #254159;
+  padding: 4px 0;
+  font-weight: 500;
+}
+#timings th:first-child {
+  text-align: left;
+}
+#timings tr > :nth-child(2) {
+  color: var(--mint);
+}
+#timings tr > :last-child {
+  color: #ffb277;
+}
 dialog pre {
   white-space: pre-wrap;
   font: 12px/1.5 monospace;

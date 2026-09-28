@@ -1,6 +1,6 @@
 import { anatomy } from './anatomy.ts'
 import { conduction, presets, type Example } from './conduction.ts'
-import { lessonPanel } from './lesson.ts'
+import { lessonPanel, timingTable } from './lesson.ts'
 import { lesson, replayAt, REPLAY_SPEED } from './comparison.ts'
 import { rhythm } from './rhythm.ts'
 import { wrap } from './signal.ts'
@@ -25,7 +25,10 @@ $('panelOpen').onclick = $('miniPhase').onclick = () => drawer(true)
 $('panelClose').onclick = $('shade').onclick = () => drawer(false)
 const collapsed = matchMedia('(max-width:930px),(max-height:650px)')
 collapsed.onchange = () => drawer(false)
-$('help').onclick = () => guide.showModal()
+$('help').onclick = () => {
+  timingTable(clock)
+  guide.showModal()
+}
 $('close').onclick = () => guide.close()
 guide.addEventListener('click', (e) => {
   if (e.target === guide) {
