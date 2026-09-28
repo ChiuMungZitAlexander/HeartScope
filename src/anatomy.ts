@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { makeFlow } from './flow.ts'
 import { electricalLayers } from './electric.ts'
-import type { Condition } from './conduction.ts'
+import type { Rhythm } from './rhythm.ts'
+import type { Activation, Transit } from './network.ts'
 import { deform, type BeatState, type MotionState } from './cycle.ts'
 import type { HeartModel, PackedMesh } from './model.ts'
 import type { ViewState } from './view.ts'
@@ -93,7 +94,14 @@ void main(){
   gl_Position=projectionMatrix*mv;
 }`
 const fragmentShader = `
-uniform float ms, excitement, ten, A, delayedSide;
+uniform float ms, pEnd, recoveryRef, excitement, ten, A, delayedSide;
+uniform vec4 atrialTimes, rightTimes, leftTimes, posteriorTimes, slowTimes;
+// Each region has a fitted progression along two consecutive paths.
+// The gap between the middle timestamps is a relay or a route delay.
+float arrival(vec4 times, float t, vec3 knots){
+  if(t<knots.y) return mix(times.x,times.y,(t-knots.x)/(knots.y-knots.x));
+  return mix(times.z,times.w,(t-knots.y)/(knots.z-knots.y));
+}
 varying vec3 norm,origin;
 varying float trim;
 varying float kind,depth;
@@ -141,12 +149,20 @@ void main(){
     float late=atr?0.:(delayedSide<0.?1.-right:delayedSide*right);
     float travel=delayedSide<0.?(origin.x-653.-22.*y)/305.:(688.+32.*y-origin.x)/282.;
     float transit=clamp(travel,0.,1.);
-    float arrival=min(300.,215.+83.*transit+.028*abs(origin.z));
-    ventricularLag=mix(ventricularLag,arrival,late);
-    float lag=atr?min(102.,distance(origin,vec3(474.,289.,128.))*.183)
-                 :ventricularLag;
+    float slowRef=min(300.,215.+83.*transit+.028*abs(origin.z));
+    float slow=arrival(slowTimes,slowRef,vec3(215.,245.,300.));
+    float rv=arrival(rightTimes,ventricularLag,vec3(160.,203.,245.));
+    vec3 leftKnots=vec3(166.,203.,245.);
+    float lv=mix(arrival(leftTimes,ventricularLag,leftKnots),
+                 arrival(posteriorTimes,ventricularLag,leftKnots),
+                 1.-smoothstep(-100.,-20.,origin.z));
+    float fast=delayedSide>0.?lv:(delayedSide<0.?rv:mix(lv,rv,right));
+    float radial=min(102.,distance(origin,vec3(474.,289.,128.))*.183);
+    float ra=mix(atrialTimes.x,atrialTimes.y,radial/78.);
+    float la=mix(atrialTimes.z,atrialTimes.w,radial/94.);
+    float lag=atr?min(pEnd,mix(ra,la,smoothstep(590.,710.,origin.x))):mix(fast,slow,late);
     float activeWave=wave(ms-lag,atr?18.:14.)*smoothstep(-5.,2.,ms-lag);
-    float recover=atr?0.:wave(ms-381.-(origin.y-555.)*.145-20.*late,31.);
+    float recover=atr?0.:wave(recoveryRef-381.-(origin.y-555.)*.145-20.*late,31.);
     float f=kind<2.5?1.:.46;
     c=mix(c,vec3(1.,.75,.27),mix(.65,.95,late)*f*activeWave);
     c=mix(c,vec3(.77,.66,1.),.36*recover*f);
@@ -233,6 +249,13 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
     delayedSide: { value: 0 },
     rvKTE: { value: new T.Vector3() },
     ms: { value: 0 },
+    pEnd: { value: 0 },
+    recoveryRef: { value: 0 },
+    atrialTimes: { value: new T.Vector4() },
+    rightTimes: { value: new T.Vector4() },
+    leftTimes: { value: new T.Vector4() },
+    posteriorTimes: { value: new T.Vector4() },
+    slowTimes: { value: new T.Vector4() },
     A: { value: 0 },
     k: { value: 0 },
     ten: { value: 0 },
@@ -284,19 +307,39 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
     camera.top = height / unit / 2
     camera.bottom = -camera.top
   }
+  let lastActivation: Activation | undefined
+  function setActivation(activation: Activation) {
+    const paths = activation.paths
+    u.pEnd.value = activation.pEnd
+    function pair(out: T.Vector4, first: Transit | null, second: Transit | null) {
+      if (first && second) out.set(first.start, first.end, second.start, second.end)
+      else out.set(0, 0, 0, 0)
+    }
+    pair(u.atrialTimes.value, paths.internodal, paths.interatrial)
+    pair(u.slowTimes.value, paths.crossing, paths.freeWall)
+    // On the blocked side the septum is still reached by the opposite
+    // fast route. The shader blends into the slow wave across the wall.
+    pair(u.rightTimes.value, paths.rightBundle, paths.rightPurkinje)
+    pair(u.leftTimes.value, paths.leftAnterior, paths.leftPurkinje)
+    pair(u.posteriorTimes.value, paths.leftPosterior, paths.posteriorPurkinje)
+    lastActivation = activation
+  }
   function draw(
     state: BeatState,
     opts: LayerOptions,
     view: ViewState,
-    condition: Condition = 'normal',
-    electricalRef = state.t,
+    clock: Rhythm,
+    ms: number,
   ): Project {
+    const { condition, activation } = clock
+    if (lastActivation !== activation) setActivation(activation)
     const shape = opts.motion ? state : rest
     const move: Point = (x, y, z, type = 0) => point(...deform(x, y, z, type, shape))
     for (const k of ['k', 'A', 'ten', 'early'] as const) u[k].value = shape[k]
     const right = shape.rv ?? shape
     u.rvKTE.value.set(right.k, right.ten, right.early)
-    u.ms.value = electricalRef
+    u.ms.value = ms
+    u.recoveryRef.value = clock.toRef(ms)
     u.delayedSide.value = condition === 'rbbb' ? 1 : condition === 'lbbb' ? -1 : 0
     u.excitement.value = Number(opts.electric)
     cu.opacity.value = opts.opacity
@@ -324,7 +367,7 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
         : { ...state, k: 0, rv: state.rv ? { ...state.rv, k: 0 } : undefined }
       flow.update(fixed, move)
     }
-    drawElectrical(condition, opts.electric, electricalRef, move)
+    drawElectrical(condition, opts.electric, ms, move, activation)
     renderer.render(overlay, camera)
     return (coords) => {
       const p = move(...coords)

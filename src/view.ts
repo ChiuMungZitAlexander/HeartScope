@@ -3,7 +3,8 @@ import { AV_NODE, BLOCK_SITE, LEFT_BLOCK_SITE, SA_NODE } from './electric.ts'
 import { $, context2d } from './dom.ts'
 import { LBBB_R, R_PRIME } from './leads.ts'
 import type { Coordinates, LayerOptions, Project } from './anatomy.ts'
-import type { Condition } from './conduction.ts'
+import type { Rhythm } from './rhythm.ts'
+import type { Transit } from './network.ts'
 
 export interface ViewState {
   q: T.Quaternion
@@ -203,7 +204,7 @@ type Annotation = [
   abbr: string,
   coords: Coordinates,
   color: 0 | 1 | 2 | 3,
-  ref: number,
+  ms: number,
 ]
 interface HitBox {
   name: string
@@ -211,34 +212,50 @@ interface HitBox {
   y: number
   w: number
   h: number
-  ref: number
+  ms: number
 }
 
-// A label jump is on the electrical reference clock for the selected pane.
-function landmarks(condition: Condition) {
-  const right = condition === 'rbbb',
-    left = condition === 'lbbb'
+// Each label jumps on its own heart's physical clock. A conducting branch
+// follows its path. A block marker points to the associated ECG finding.
+function landmarks(clock: Rhythm) {
+  const { condition, activation, fromRef: at } = clock
+  const { paths } = activation
+  const along = (span: Transit, fraction: number) => span.start + (span.end - span.start) * fraction
   const chambers: Annotation[] = [
-    ['右心房', 'RA', [475, 405, 18], 0, 40],
-    ['左心房', 'LA', [875, 431, -45], 1, 78],
-    ['右心室', 'RV', [527, 699, 84, 1], 0, right ? R_PRIME : 214],
-    ['左心室', 'LV', [831, 707, 48, 2], 1, left ? LBBB_R : 214],
+    ['右心房', 'RA', [475, 405, 18], 0, along(paths.internodal, 0.5)],
+    ['左心房', 'LA', [875, 431, -45], 1, along(paths.interatrial, 0.83)],
+    [
+      '右心室',
+      'RV',
+      [527, 699, 84, 1],
+      0,
+      paths.rightPurkinje ? along(paths.rightPurkinje, 0.25) : at(R_PRIME),
+    ],
+    [
+      '左心室',
+      'LV',
+      [831, 707, 48, 2],
+      1,
+      paths.leftPurkinje ? along(paths.leftPurkinje, 0.25) : at(LBBB_R),
+    ],
   ]
   const valves: Annotation[] = [
-    ['三尖瓣', 'TV', [518, 540, -56, 1], 0, 622],
-    ['二尖瓣', 'MV', [815, 516, -86, 2], 1, 622],
-    ['肺动脉瓣', 'PV', [648, 552, 244, 3], 0, 324],
-    ['主动脉瓣', 'AV', [688, 506, 78, 3], 1, 324],
+    ['三尖瓣', 'TV', [518, 540, -56, 1], 0, at(622)],
+    ['二尖瓣', 'MV', [815, 516, -86, 2], 1, at(622)],
+    ['肺动脉瓣', 'PV', [648, 552, 244, 3], 0, at(324)],
+    ['主动脉瓣', 'AV', [688, 506, 78, 3], 1, at(324)],
   ]
   const nodes: Annotation[] = [
     ['窦房结', 'SA', SA_NODE, 2, 4],
-    ['房室结', 'AV', AV_NODE, 2, 116],
+    ['房室结', 'AV', AV_NODE, 2, along(activation.nodes.av, 0.75)],
   ]
   const branches: Annotation[] = [
-    right ? ['阻滞点', 'RBB', BLOCK_SITE, 3, R_PRIME] : ['右束支', 'RBB', BLOCK_SITE, 2, 181],
-    left
-      ? ['阻滞点', 'LBB', LEFT_BLOCK_SITE, 3, LBBB_R]
-      : ['左束支', 'LBB', [718, 803, 21], 2, 193],
+    paths.rightBundle
+      ? ['右束支', 'RBB', BLOCK_SITE, 2, along(paths.rightBundle, 0.25)]
+      : ['阻滞点', 'RBB', BLOCK_SITE, 3, at(R_PRIME)],
+    paths.leftAnterior
+      ? ['左束支', 'LBB', [718, 803, 21], 2, along(paths.leftAnterior, 25 / 37)]
+      : ['阻滞点', 'LBB', LEFT_BLOCK_SITE, 3, at(LBBB_R)],
   ]
   return {
     chambers,
@@ -251,11 +268,11 @@ function landmarks(condition: Condition) {
 
 export function annotate(
   canvas: HTMLCanvasElement,
-  jump: (ref: number) => void,
+  jump: (ms: number) => void,
   heart = $('heart'),
 ) {
-  let lastCondition: Condition = 'normal',
-    tags = landmarks(lastCondition)
+  let lastClock: Rhythm | undefined
+  let tags: ReturnType<typeof landmarks>
   const clicks: HitBox[] = []
   function hit(e: PointerEvent) {
     const r = heart.getBoundingClientRect()
@@ -281,7 +298,7 @@ export function annotate(
         : null
   })
   heart.addEventListener('pointerup', (e) => {
-    if (down && down.name === hit(e)?.name) jump(down.ref)
+    if (down && down.name === hit(e)?.name) jump(down.ms)
     down = null
   })
   heart.addEventListener('pointercancel', () => (down = null))
@@ -290,8 +307,8 @@ export function annotate(
     project: Project,
     opts: LayerOptions,
     view: ViewState,
-    paired = false,
-    condition: Condition = 'normal',
+    paired: boolean,
+    clock: Rhythm,
   ) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight,
@@ -304,9 +321,9 @@ export function annotate(
     clicks.length = 0
     g.clearRect(0, 0, w, h)
     if (!opts.labels || (paired ? w < 290 || h < 85 : h < 205)) return
-    if (condition !== lastCondition) {
-      tags = landmarks(condition)
-      lastCondition = condition
+    if (clock !== lastClock) {
+      tags = landmarks(clock)
+      lastClock = clock
       down = null
     }
     let labels: Annotation[] = []
@@ -320,10 +337,10 @@ export function annotate(
     const size = paired ? (w < 435 ? 11 : 13) : w < 590 ? 12 : w < 850 ? 14 : 16
     const font = '"Avenir Next","PingFang SC","Microsoft YaHei",sans-serif'
     const items = labels
-      .map(([name, abbr, p, i, ref]) => ({
+      .map(([name, abbr, p, i, ms]) => ({
         name,
         abbr,
-        ref,
+        ms,
         pos: project(p),
         marker: i === 3,
         node: p === SA_NODE || p === AV_NODE,
@@ -354,7 +371,7 @@ export function annotate(
         const {
           name,
           abbr,
-          ref,
+          ms,
           pos: [x, y],
           color,
           marker,
@@ -371,7 +388,7 @@ export function annotate(
           y: ty + 5,
           w: size * name.length * 0.5 + 9,
           h: 21,
-          ref,
+          ms,
         })
         g.save()
         g.shadowColor = '#041322'

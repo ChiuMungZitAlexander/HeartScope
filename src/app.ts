@@ -96,9 +96,9 @@ const panes: Pane[] = [
   {
     canvas,
     blocked: false,
-    labels: annotate($('tags'), (ref) => seekInBeat(clock.baseline.fromRef(ref)), canvas),
+    labels: annotate($('tags'), seekInBeat, canvas),
   },
-  { canvas: peer, blocked: true, labels: annotate($('tagsB'), jump, peer) },
+  { canvas: peer, blocked: true, labels: annotate($('tagsB'), seekInBeat, peer) },
 ]
 const trace = timeline({
   seek,
@@ -146,15 +146,9 @@ function frame(now: number) {
       if (!pane.model || pane.lost || !pane.canvas.clientWidth) continue
       const state = pane.blocked ? delayed : s
       if (!state) continue
-      const condition = pane.blocked ? clock.condition : 'normal'
-      const project = pane.model.draw(
-        state,
-        opts,
-        view,
-        condition,
-        pane.blocked ? clock.toRef(ms) : s.t,
-      )
-      pane.labels(project, opts, view, scene === 'compare', condition)
+      const timing = pane.blocked ? clock : clock.baseline
+      const project = pane.model.draw(state, opts, view, timing, ms)
+      pane.labels(project, opts, view, scene === 'compare', timing)
     }
   }
   if (delayed) {
