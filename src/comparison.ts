@@ -2,7 +2,7 @@
 // both signals on each axis, in a detail view give each signal its own row.
 import { layoutBoxes, type GridLayout } from './signal.ts'
 import type { ComparisonClock, Condition, GuidedClock, Example } from './conduction.ts'
-import { isPremature, isSinusRate, type SequenceClock } from './sequence.ts'
+import { isArrhythmia, isPremature, isSinusRate, type SequenceClock } from './sequence.ts'
 import type { BeatState } from './cycle.ts'
 import {
   QRS_START,
@@ -24,20 +24,28 @@ type Explanation = [title: string, description: string]
 const bundleLeads = [6, 0, 11] // V1, I, V6
 const avLeads = [1, 0, 6] // II, I, V1
 const ectopicLeads = [1, 6, 11] // II, V1, V6
-const rhythmNames = { tachy: '窦速', brady: '窦缓', pac: '房早', pvc: '室早' }
+const rhythmNames = {
+  tachy: '窦速',
+  brady: '窦缓',
+  pac: '房早',
+  pvc: '室早',
+  af: '房颤',
+  afl: '房扑',
+  vt: '室速',
+}
 export function peerName(clock: ComparisonClock) {
   if (clock.free) return '实验'
   const id = clock.condition
-  return isSinusRate(id) || isPremature(id) ? rhythmNames[id] : '阻滞'
+  return isSinusRate(id) || isPremature(id) || isArrhythmia(id) ? rhythmNames[id] : '阻滞'
 }
 export const hasBundleBlock = (condition: Condition) => condition === 'rbbb' || condition === 'lbbb'
 export const incomplete = (condition: Condition) => condition === 'irbbb' || condition === 'ilbbb'
-export const keyLeads = (condition: Condition) =>
-  hasBundleBlock(condition) || incomplete(condition)
-    ? bundleLeads
-    : isPremature(condition)
-      ? ectopicLeads
-      : avLeads
+export function keyLeads(condition: Condition) {
+  if (hasBundleBlock(condition) || incomplete(condition)) return bundleLeads
+  if (condition === 'af') return [1, 6, 0] // II, V1, I
+  if (condition === 'afl') return [1, 2, 5] // II, III, aVF
+  return isPremature(condition) || condition === 'vt' ? ectopicLeads : avLeads
+}
 
 export function traceBoxes(
   layout: Layout,
@@ -101,6 +109,31 @@ function sequenceLesson(clock: SequenceClock) {
   const { sequence, rr, condition } = clock
   const events = sequence.group(0)
   const q = events.filter((e) => e.kind === 'qrs')
+  if (condition === 'af') {
+    const findings: Finding[] = [
+      [6, 'V1', '细小 f 波', sequence.jump(0, 49)],
+      [1, 'II', '短 RR', q[2].time],
+      [1, 'II', '长 RR', q[3].time],
+    ]
+    return { findings, primary: findings[1] }
+  }
+  if (condition === 'afl') {
+    const f = events.filter((e) => e.kind === 'f')
+    const findings: Finding[] = [
+      [1, 'II', '锯齿状 F 波', f[0].time],
+      [1, 'II', sequence.value + '∶1 下传', q[0].time],
+      [5, 'aVF', '下一次下传', q[1].time],
+    ]
+    return { findings, primary: findings[0] }
+  }
+  if (condition === 'vt') {
+    const findings: Finding[] = [
+      [1, 'II', '宽 QRS', q[0].time],
+      [1, 'II', '连续宽波', q[2].time],
+      [1, 'II', '独立 P 波', events.filter((e) => e.kind === 'p')[1].time],
+    ]
+    return { findings, primary: findings[1] }
+  }
   if (isSinusRate(condition)) {
     const findings: Finding[] = [
       [1, 'II', '窦性 P 波', events[0].time],
@@ -192,6 +225,16 @@ export function traceHighlight(clock: ComparisonClock) {
   if (clock.sequence) {
     const escape = clock.condition === 'complete'
     const [lead, , , time] = lesson(clock).primary
+    if (isArrhythmia(clock.condition)) {
+      const { condition, sequence } = clock
+      const event = sequence.group(0).filter((e) => e.kind === 'qrs')[condition === 'afl' ? 0 : 2]
+      const [button, title, legend] = {
+        af: ['RR', '定位短 RR 间期末端的 R 峰', '相邻 R 峰间距 · ms'],
+        afl: ['下传', '定位首次下传的 QRS', 'F 波与 QRS · ' + sequence.value + '∶1'],
+        vt: ['宽波', '定位连续第 3 个宽 QRS', '宽 QRS ' + PVC_QRS_MS + ' ms'],
+      }[condition]
+      return { start: event.start, end: event.end, time: event.time, lead, button, title, legend }
+    }
     if (isSinusRate(clock.condition) || isPremature(clock.condition)) {
       const { condition, sequence } = clock
       const event = sequence.group(0).find((e) => e.time === time)!
@@ -249,8 +292,64 @@ function sequenceMoment(ms: number, clock: SequenceClock): Explanation {
     dropped,
     atrialEctopic,
     ventricularEctopic,
+    rrMs,
   } = clock.sequence.frame(ms)
   const { condition, rr, sequence } = clock
+  if (condition === 'af') {
+    if (ventricularRef < NORMAL_END) {
+      const mean = 60000 / sequence.value
+      return [
+        rrMs! < mean ? '较短的 RR 间期' : '较长的 RR 间期',
+        '距上个 R 峰约 ' +
+          Math.round(rrMs!) +
+          ' ms。对比前后几拍，心室激动的间隔不规则，平均室率为 ' +
+          sequence.value +
+          ' 次/分。',
+      ]
+    }
+    return [
+      '心房颤动',
+      '心房各处的激动不同步，找不到清晰重复的 P 波。切到 V1，观察两个 QRS 之间细小、不规则的 f 波。',
+    ]
+  }
+  if (condition === 'afl') {
+    const ratio = sequence.value
+    if (ventricularRef < NORMAL_END || ventricularMs < QRS_START)
+      return [
+        ratio + '∶1 下传',
+        '本例每 ' +
+          ratio +
+          ' 次心房激动有 1 次传到心室。心房率为 300 次/分，室率为 ' +
+          300 / ratio +
+          ' 次/分。',
+      ]
+    return [
+      '连续的 F 波',
+      '右心房内的激动沿环路反复传播。观察 II、III 和 aVF 导联，每隔 200 ms 就有一个锯齿样的 F 波。',
+    ]
+  }
+  if (condition === 'vt') {
+    if (atrialMs < 104 && (ventricularRef >= NORMAL_END || Math.abs(atrialMs - 49) < 1))
+      return [
+        '房室分离',
+        '本例心房仍按 75 次/分独立激动。对比 P 波和宽 QRS 的位置，两者没有固定配对，也可能重叠。',
+      ]
+    if (ventricularRef < NORMAL_END)
+      return [
+        index < 2 ? '室性起搏点' : '连续宽 QRS',
+        '本例由右室同一异位起点连续发出激动。每个 QRS 宽 ' +
+          PVC_QRS_MS +
+          ' ms，形态相似，室率为 ' +
+          sequence.value +
+          ' 次/分。',
+      ]
+    return [
+      '单形性室速',
+      '沿 II 导联比较相邻的宽 QRS。它们的间隔约为 ' +
+        Math.round(rrMs!) +
+        ' ms，主波向上，随后的 T 波向下。',
+    ]
+  }
   if (isSinusRate(condition)) {
     const fast = condition === 'tachy'
     if (atrialMs < 104)
@@ -522,6 +621,19 @@ export const REPLAY_SPEED = 0.1
 export function replayAt(elapsed: number, clock: GuidedClock) {
   if (clock.sequence) {
     const { span, group } = clock.sequence
+    if (isArrhythmia(clock.condition)) {
+      const targets = lesson(clock).findings.map((finding) => finding[3])
+      const stops = group(0)
+        .filter((e) => e.kind === 'qrs' && e.time < targets[2] && !targets.includes(e.time))
+        .map((e) => [e.time, 500])
+      for (const time of targets) stops.push([time, 1500])
+      return replaySteps(
+        elapsed,
+        0,
+        stops.sort((a, b) => a[0] - b[0]),
+        0.25,
+      )
+    }
     const stops = group(0)
       .map((e) => [e.time < span ? e.time : e.start, e.dropped ? 1700 : 750])
       .sort((a, b) => a[0] - b[0])

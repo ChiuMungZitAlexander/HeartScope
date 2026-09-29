@@ -1,6 +1,8 @@
 import * as T from 'three'
 import { makeFlow } from './flow.ts'
 import {
+  AF_COUNT,
+  AF_SCALE,
   electricalLayers,
   PAC_SITE,
   PVC_SITE,
@@ -8,7 +10,7 @@ import {
   PAC_LA_RADIUS,
   PVC_RADIUS,
 } from './electric.ts'
-import { PVC_QRS_MS } from './leads.ts'
+import { FLUTTER_PERIOD, PVC_QRS_MS } from './leads.ts'
 import type { Rhythm } from './rhythm.ts'
 import type { Activation, Transit } from './network.ts'
 import { deform, type BeatState, type MotionState } from './cycle.ts'
@@ -103,8 +105,9 @@ void main(){
 }`
 const fragmentShader = `
 uniform float ms, atrialMs, pEnd, recoveryRef, excitement, ten, A, delayedSide;
-uniform bool dropped, pac, pvc;
+uniform bool dropped, pac, ventricularFocus, af, flutter;
 uniform vec3 pacOrigin, pvcOrigin;
+uniform vec4 waves[${AF_COUNT}];
 uniform vec4 atrialTimes, rightTimes, leftTimes, posteriorTimes, slowTimes;
 // Each region has a fitted progression along two consecutive paths.
 // The gap between the middle timestamps is a relay or a route delay.
@@ -179,14 +182,32 @@ void main(){
       lag=d<=avRadius?mix(atrialTimes.x,atrialTimes.y,d/avRadius):
         min(pEnd,mix(atrialTimes.y,atrialTimes.w,(d-avRadius)/(laRadius-avRadius)));
     }
-    if(!atr && pvc){
-      // During a PVC the ventricular clock counts from the ectopic QRS.
+    if(!atr && ventricularFocus){
+      // PVC and monomorphic VT count from the ventricular focus.
       lag=${PVC_QRS_MS.toFixed(1)}*min(1.,distance(origin,pvcOrigin)/${PVC_RADIUS});
     }
     // Independent clocks allow an escape QRS to continue across the next P.
     // A nonconducted P suppresses only the sinus ventricular wave.
     float age=(atr?atrialMs:ms)-lag;
+    if(atr && flutter){
+      // Mirror the loop's phase, including the wrap through its superior seam.
+      // The left atrium follows the septal limb instead of a second loop.
+      float phase=.25+atan((origin.y-540.)/96.,(518.-origin.x)/104.)/6.28318530718;
+      float period=${FLUTTER_PERIOD.toFixed(1)};
+      bool left=kind<1.5 || kind>5.5;
+      float arrivalMs=left ? .75*period+.2*distance(origin,vec3(622.,540.,-56.)) : phase*period;
+      age=mod(atrialMs-arrivalMs,period);
+    }
     float activeWave=(dropped && !atr)?0.:wave(age,atr?18.:14.)*smoothstep(0.,2.,age);
+    if(atr && af){
+      activeWave=0.;
+      for(int i=0; i<${AF_COUNT}; i++){
+        float d=distance(origin,waves[i].xyz);
+        float local=waves[i].w-d/${AF_SCALE.toFixed(1)};
+        float pulse=wave(local,.12)*smoothstep(0.,.025,local);
+        activeWave=max(activeWave,pulse*(1.-smoothstep(125.,167.,d)));
+      }
+    }
     float recover=atr?0.:wave(recoveryRef-381.-(origin.y-555.)*.145-20.*late,31.);
     float f=kind<2.5?1.:.46;
     c=mix(c,vec3(1.,.75,.27),mix(.65,.95,late)*f*activeWave);
@@ -268,7 +289,8 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
   const rig = new T.Group(),
     overlay = new T.Scene()
   overlay.add(rig)
-  const drawElectrical = electricalLayers(drawing, rig, point),
+  const waves = new Float32Array(4 * AF_COUNT)
+  const drawElectrical = electricalLayers(drawing, rig, point, waves),
     flow = makeFlow(drawing, rig, point)
   const u = {
     delayedSide: { value: 0 },
@@ -277,7 +299,10 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
     atrialMs: { value: 0 },
     dropped: { value: false },
     pac: { value: false },
-    pvc: { value: false },
+    ventricularFocus: { value: false },
+    af: { value: false },
+    flutter: { value: false },
+    waves: { value: waves },
     pacOrigin: { value: new T.Vector3(...PAC_SITE) },
     pvcOrigin: { value: new T.Vector3(...PVC_SITE) },
     pEnd: { value: 0 },
@@ -376,11 +401,15 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
       : (frame?.ventricularMs ?? ms)
     u.atrialMs.value = frame?.atrialMs ?? ms
     u.pac.value = frame?.atrialEctopic ?? false
-    u.pvc.value = frame?.ventricularEctopic ?? false
-    u.dropped.value = !!frame?.dropped && !u.pvc.value
+    u.ventricularFocus.value = frame?.ventricularEctopic ?? false
+    u.af.value = condition === 'af'
+    u.flutter.value = condition === 'afl'
+    u.dropped.value = !!frame?.dropped && !u.ventricularFocus.value
     u.recoveryRef.value = frame?.ventricularRef ?? clock.toRef(ms)
     u.delayedSide.value = condition === 'rbbb' ? 1 : condition === 'lbbb' ? -1 : 0
     u.excitement.value = Number(opts.electric)
+    // Set the shared wavelet phases before rendering either the tissue or overlays.
+    drawElectrical(condition, opts.electric, ms, move, frame ?? activation)
     cu.opacity.value = opts.opacity
     camera.zoom = view.zoom
     camera.updateProjectionMatrix()
@@ -406,7 +435,6 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
         : { ...state, k: 0, rv: state.rv ? { ...state.rv, k: 0 } : undefined }
       flow.update(fixed, move)
     }
-    drawElectrical(condition, opts.electric, ms, move, frame ?? activation)
     renderer.render(overlay, camera)
     return (coords) => {
       const p = move(...coords)

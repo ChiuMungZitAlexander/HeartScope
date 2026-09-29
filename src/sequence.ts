@@ -3,10 +3,11 @@
 // backwards across zero. See the MSD Manual, Atrioventricular Block.
 import { QRS_START, voltages } from './leads.ts'
 import { activate, avDelayForPR, type Activation } from './network.ts'
-import { rhythm, snapTime, timeMap, type Rhythm } from './rhythm.ts'
+import { gcd, rhythm, snapTime, timeMap, type Rhythm } from './rhythm.ts'
 import { wrap } from './signal.ts'
 import { sinusClock } from './sinus.ts'
 import { prematureClock } from './premature.ts'
+import { arrhythmiaClock } from './arrhythmia.ts'
 
 export const sequences = {
   mobitz1: { name: '二度Ⅰ型房室传导阻滞', interval: '末次 PR', min: 220, max: 300, initial: 260 },
@@ -16,11 +17,17 @@ export const sequences = {
   brady: { name: '窦性心动过缓', interval: '心率', min: 40, max: 59, initial: 48 },
   pac: { name: '房性早搏', interval: '联律间期', min: 60, max: 85, initial: 70 },
   pvc: { name: '室性早搏', interval: '联律间期', min: 60, max: 72, initial: 65 },
+  af: { name: '心房颤动', interval: '平均室率', min: 80, max: 140, initial: 110 },
+  afl: { name: '心房扑动', interval: '下传比', min: 2, max: 4, initial: 2 },
+  vt: { name: '室性心动过速', interval: '室率', min: 120, max: 200, initial: 160 },
 } as const
 export type SequenceKind = keyof typeof sequences
 export const isSinusRate = (kind: string): kind is 'tachy' | 'brady' =>
   kind === 'tachy' || kind === 'brady'
 export const isPremature = (kind: string): kind is 'pac' | 'pvc' => kind === 'pac' || kind === 'pvc'
+export type ArrhythmiaKind = 'af' | 'afl' | 'vt'
+export const isArrhythmia = (kind: string): kind is ArrhythmiaKind =>
+  kind === 'af' || kind === 'afl' || kind === 'vt'
 
 export interface SequenceFrame {
   index: number
@@ -32,10 +39,13 @@ export interface SequenceFrame {
   dropped: boolean
   atrialEctopic?: boolean
   ventricularEctopic?: boolean
+  atrialPeriod?: number
+  /** Interval from the previous QRS to the current one. */
+  rrMs?: number
 }
 
 export interface SequenceEvent {
-  kind: 'p' | 'qrs' | 't'
+  kind: 'p' | 'qrs' | 't' | 'f'
   start: number
   time: number
   end: number
@@ -52,7 +62,7 @@ export interface AVSequence {
   readonly prs: readonly (number | null)[]
   frame(ms: number): SequenceFrame
   events(start: number, end: number): SequenceEvent[]
-  /** P and QRS complexes in onset order, including peaks beyond the right edge. */
+  /** Atrial and ventricular events in onset order, including peaks beyond the right edge. */
   group(start: number): SequenceEvent[]
   voltages(ms: number): number[]
   jump(ms: number, ref: number, mechanical?: boolean): number
@@ -64,10 +74,6 @@ export interface SequenceClock extends Rhythm {
   readonly baseline: Rhythm
   readonly sequence: AVSequence
   readonly start: 0
-}
-
-function gcd(a: number, b: number): number {
-  return b ? gcd(b, a % b) : a
 }
 
 // Extra time between QRS complexes belongs in filling. Keep contraction
@@ -97,6 +103,7 @@ export function sequenceClock(
     throw new RangeError('Rhythm setting outside the teaching range')
   if (isSinusRate(kind)) return sinusClock(baseline, kind, value)
   if (isPremature(kind)) return prematureClock(baseline, kind, value)
+  if (isArrhythmia(kind)) return arrhythmiaClock(baseline, kind, value)
 
   const independent = kind === 'complete'
   // In Type I the increments shrink as the PR lengthens. Type II keeps

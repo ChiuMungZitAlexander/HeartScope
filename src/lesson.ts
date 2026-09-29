@@ -1,6 +1,7 @@
 import {
   sequences,
   isPremature,
+  isArrhythmia,
   isSinusRate,
   type SequenceClock,
   type SequenceEvent,
@@ -10,10 +11,14 @@ import { wrap } from './signal.ts'
 import { comparisonMoment, lesson, incomplete } from './comparison.ts'
 import { presets, type ComparisonClock, type GuidedClock } from './conduction.ts'
 import { $, setText } from './dom.ts'
-import { voltages } from './leads.ts'
+import { atrialVoltages, PVC_QRS_MS, voltages } from './leads.ts'
 import type { NodeId, PathId, Transit } from './network.ts'
 
 function eventName(kind: SequenceKind, e: SequenceEvent) {
+  if (e.kind === 'f') return 'F 波'
+  if (kind === 'vt') return e.kind === 'p' ? '独立 P 波' : '室速宽 QRS'
+  if (kind === 'afl') return '下传 QRS'
+  if (kind === 'af') return '窄 QRS'
   if (kind === 'complete') return e.kind === 'p' ? 'P 波' : '逸搏 QRS'
   if (e.kind === 'p') {
     if (e.ectopic) return '房早 P′'
@@ -25,6 +30,8 @@ function eventName(kind: SequenceKind, e: SequenceEvent) {
 
 function marker(clock: SequenceClock, e: SequenceEvent) {
   const { condition, sequence } = clock
+  if (e.kind === 'f') return 'F'
+  if (isArrhythmia(condition) && e.kind === 'qrs') return String(sequence.frame(e.time).index + 1)
   const avBlock = condition === 'mobitz1' || condition === 'mobitz2'
   if (e.kind === 'p') {
     if (avBlock) return e.dropped ? 'P×' : 'P'
@@ -35,6 +42,8 @@ function marker(clock: SequenceClock, e: SequenceEvent) {
 }
 
 function settingName(condition: GuidedClock['condition']) {
+  if (condition === 'afl') return '心房与心室的下传比例'
+  if (isArrhythmia(condition)) return sequences[condition].interval
   if (isSinusRate(condition)) return '示例心率'
   if (isPremature(condition)) return '联律间期占基础周期的百分比'
   if (condition === 'complete') return '交界性逸搏频率'
@@ -80,6 +89,40 @@ export function timingTable(clock: ComparisonClock, time = 0) {
     const escape = clock.condition === 'complete'
     const origin = time - wrap(time, seq.span)
     const name = sequences[clock.condition].name
+    function add(label: string, first: string, last: string) {
+      const row = document.createElement('tr')
+      const th = document.createElement('th')
+      th.scope = 'row'
+      th.textContent = label
+      row.append(th)
+      row.insertCell().textContent = first
+      row.insertCell().textContent = last
+      rows.append(row)
+    }
+    if (isArrhythmia(clock.condition)) {
+      const af = clock.condition === 'af'
+      const flutter = clock.condition === 'afl'
+      const rate = flutter ? 300 / seq.value : seq.value
+      setText('timingCaption', name + (af ? ' · 平均室率 ' : ' · 室率 ') + rate + ' 次/分')
+      setText('timingLabel', '电活动')
+      setText('timingNormal', '起点')
+      setText('timingPeer', af ? '前一 RR' : '终点')
+      const note = af
+        ? 'RR 从前一个 R 峰量到当前 R 峰，包括跨组的间隔。'
+        : flutter
+          ? 'F 波每 200 ms 重复一次，每 ' + seq.value + ' 次心房激动有 1 次下传。'
+          : '心房独立激动，P 波可与宽 QRS 重叠。'
+      setText('timingNote', '从本组起点计时，单位为 ms。' + note)
+      for (const e of seq.group(origin)) {
+        const last = af ? seq.frame(e.time).rrMs! : e.end - origin
+        add(
+          eventName(clock.condition, e),
+          String(Math.round(e.start - origin)),
+          String(Math.round(last)),
+        )
+      }
+      return
+    }
     const sinus = isSinusRate(clock.condition)
     const premature = isPremature(clock.condition)
     const times = escape || premature || sinus
@@ -109,16 +152,6 @@ export function timingTable(clock: ComparisonClock, time = 0) {
           ? 'P 波和逸搏各自计时，无固定 PR 间期。'
           : '横线表示该 P 波未下传。'
     setText('timingNote', '从本组首个 P 波起算，单位为 ms。' + note)
-    function add(label: string, first: string, last: string) {
-      const row = document.createElement('tr')
-      const th = document.createElement('th')
-      th.scope = 'row'
-      th.textContent = label
-      row.append(th)
-      row.insertCell().textContent = first
-      row.insertCell().textContent = last
-      rows.append(row)
-    }
     if (times) {
       for (const e of seq.group(origin)) {
         add(
@@ -179,14 +212,28 @@ function preview(clock: GuidedClock, lead: number, index: number, time: number) 
         : [155, 308]
   // Align the two conducted beats at P onset so changes in PR stay visible.
   const comparePR = clock.condition === 'mobitz1' || clock.condition === 'mobitz2'
-  const start = comparePR
+  let start = comparePR
     ? time - wrap(time, clock.rr) - 10
     : clock.sequence
       ? time - 70
       : clock.fromRef(a)
-  const span = comparePR ? 410 : clock.sequence ? 240 : clock.fromRef(b) - start
+  let span = comparePR ? 410 : clock.sequence ? 240 : clock.fromRef(b) - start
+  if (clock.sequence && clock.condition === 'af' && index !== 0) {
+    const rr = clock.sequence.frame(time).rrMs!
+    start = time - rr - 60
+    span = rr + 120
+  }
+  if (clock.condition === 'vt' && index === 1) {
+    start = 0
+    span = time + 120
+  }
   const samples = Array.from({ length: 85 }, (_, i) => {
-    const ms = start + (span * i) / 84
+    // Isolate atrial previews so an overlapping QRS can't obscure the shape.
+    const fraction = i / 84
+    if (clock.sequence && index === 0 && (clock.condition === 'af' || clock.condition === 'afl'))
+      return atrialVoltages(clock.condition, fraction * 400, clock.sequence.period)[lead]
+    if (clock.condition === 'vt' && index === 2) return voltages(fraction * 104)[lead]
+    const ms = start + span * fraction
     return (
       clock.sequence ? clock.sequence.voltages(ms) : voltages(clock.toRef(ms), clock.condition)
     )[lead]
@@ -213,7 +260,8 @@ export function lessonPanel(jump: (ms: number, lead?: number) => void) {
     }
   })
 
-  let groupStart = NaN
+  let groupStart = NaN,
+    firstQrs = 0
   function tracks(clock: SequenceClock, ms: number) {
     const seq = clock.sequence
     const local = wrap(ms, seq.span)
@@ -225,11 +273,40 @@ export function lessonPanel(jump: (ms: number, lead?: number) => void) {
       q = $('ventricularTrack')
     p.replaceChildren()
     q.replaceChildren()
-    for (const e of seq.group(start)) {
-      const atrial = e.kind === 'p'
+    const events = seq.group(start)
+    firstQrs = events.find((e) => e.kind === 'qrs')!.start
+    if (clock.condition === 'af') {
+      const intervals = events.map((e) => Math.round(seq.frame(e.time).rrMs!))
+      setText('difference', Math.min(...intervals) + '–' + Math.max(...intervals) + ' ms')
+      // There are no discrete P waves. Trace the continuous V1 atrial component.
+      const baseline = document.createElement('button')
+      baseline.className = 'fibrillation'
+      baseline.title = '在 V1 查看细小 f 波'
+      baseline.setAttribute('aria-label', baseline.title)
+      baseline.onclick = () => jump(seq.jump(start, 49), 6)
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+      svg.setAttribute('viewBox', '0 0 240 20')
+      svg.setAttribute('preserveAspectRatio', 'none')
+      const line = document.createElementNS(svg.namespaceURI, 'polyline')
+      const points = Array.from({ length: 241 }, (_, i) => {
+        const v = atrialVoltages('af', start + (i * seq.span) / 240, seq.period)[6]
+        return i + ',' + (10 - 140 * v).toFixed(1)
+      })
+      line.setAttribute('points', points.join(' '))
+      svg.append(line)
+      baseline.append(svg)
+      p.append(baseline)
+    }
+    for (const e of events) {
+      const atrial = e.kind === 'p' || e.kind === 'f'
       const b = document.createElement('button')
       const delta = Math.round(e.start - start)
       b.style.left = (100 * (e.start - start)) / seq.span + '%'
+      if (e.kind === 'f') {
+        b.className = 'flutter'
+        b.style.width = (100 * (e.end - e.start)) / seq.span + '%'
+        b.style.left = (100 * (e.time - start)) / seq.span + '%'
+      }
       b.classList.toggle('miss', e.dropped && clock.condition !== 'pvc')
       b.classList.toggle('ectopic', !!e.ectopic && (atrial || clock.condition === 'pvc'))
       const label = marker(clock, e)
@@ -238,7 +315,7 @@ export function lessonPanel(jump: (ms: number, lead?: number) => void) {
       const title = pr ? 'QRS · PR ' + label + ' ms' : eventName(clock.condition, e)
       b.title = title + ' · 起点 ' + delta + ' ms'
       b.setAttribute('aria-label', b.title)
-      b.onclick = () => jump(e.start)
+      b.onclick = () => jump(e.kind === 'f' ? e.time : e.start)
       const track = atrial ? p : q
       track.append(b)
     }
@@ -251,7 +328,15 @@ export function lessonPanel(jump: (ms: number, lead?: number) => void) {
     const duration = clock.sequence ? clock.sequence.value : Math.round(clock.end - clock.start)
     const sinus = isSinusRate(condition)
     const premature = isPremature(condition)
-    const unit = premature ? '%' : condition === 'complete' || sinus ? 'bpm' : 'ms'
+    const flutter = condition === 'afl'
+    const unit = flutter
+      ? ''
+      : premature
+        ? '%'
+        : condition === 'complete' || sinus || isArrhythmia(condition)
+          ? 'bpm'
+          : 'ms'
+    const display = (value: number) => String(value) + (flutter ? '∶1' : '')
     const { findings: rows } = lesson(clock)
     setText('exampleTitle', preset.name)
     $('heartB').setAttribute(
@@ -260,7 +345,7 @@ export function lessonPanel(jump: (ms: number, lead?: number) => void) {
     )
     setText('intervalName', preset.interval)
     setText('intervalUnit', unit)
-    setText('intervalValue', String(duration))
+    setText('intervalValue', display(duration))
     const slider = $('interval')
     slider.step = incomplete(condition) || unit !== 'ms' ? '1' : '5'
     slider.min = String(preset.min)
@@ -270,24 +355,43 @@ export function lessonPanel(jump: (ms: number, lead?: number) => void) {
       '--fill',
       ((duration - preset.min) / (preset.max - preset.min)) * 100 + '%',
     )
-    slider.title = premature
-      ? '联律间期占基础周期的比例。比例越小，早搏越早出现。'
-      : preset.interval + '（' + unit + '）'
+    slider.title = flutter
+      ? '心房率固定为 300 次/分，选择 2∶1、3∶1 或 4∶1 下传'
+      : premature
+        ? '联律间期占基础周期的比例。比例越小，早搏越早出现。'
+        : preset.interval + '（' + unit + '）'
     slider.setAttribute(
       'aria-valuetext',
-      duration +
-        ' ' +
-        unit +
-        (premature ? '，约 ' + Math.round((duration * clock.rr) / 100) + ' ms' : ''),
+      flutter
+        ? duration + ' 比 1 下传，室率 ' + 300 / duration + ' 次/分'
+        : duration +
+            ' ' +
+            unit +
+            (premature ? '，约 ' + Math.round((duration * clock.rr) / 100) + ' ms' : ''),
     )
     slider.setAttribute('aria-label', preset.name + ' ' + settingName(condition))
     $('resetInterval').disabled = duration === preset.initial
-    $('resetInterval').title = '恢复默认 ' + preset.interval + ' ' + preset.initial + ' ' + unit
+    $('resetInterval').title =
+      '恢复默认 ' + preset.interval + ' ' + display(preset.initial) + ' ' + unit
     $('singleBars').hidden = !!seq
     $('sequencePlot').hidden = !seq
+    $('sequencePlot').classList.toggle('arrhythmia', isArrhythmia(condition))
     $('replay').title = '以 ' + (seq ? '0.25' : '0.1') + ' 倍速播放，停留在关键时刻'
     groupStart = NaN
-    if (clock.sequence && (sinus || premature)) {
+    if (clock.sequence && isArrhythmia(condition)) {
+      const { value } = clock.sequence
+      const af = condition === 'af'
+      setText('normalMetric', '室率')
+      setText('exampleMetric', af ? '平均室率' : '室率')
+      setText('normalMs', String(clock.bpm))
+      setText('exampleMs', String(flutter ? 300 / value : value))
+      setText('metricTitle', af ? '本组 RR' : flutter ? '房室下传' : '房室分离')
+      setText(
+        'difference',
+        af ? '' : flutter ? value + ' 个 F · 1 个 QRS' : 'QRS ' + PVC_QRS_MS + ' ms',
+      )
+      destinations = [{ time: 0 }, { time: 0 }]
+    } else if (clock.sequence && (sinus || premature)) {
       const { value } = clock.sequence
       const reference = Math.round(clock.rr)
       const interval = Math.round(sinus ? 60000 / value : (clock.rr * value) / 100)
@@ -349,7 +453,17 @@ export function lessonPanel(jump: (ms: number, lead?: number) => void) {
   }
   function draw(clock: GuidedClock, ms: number) {
     const [heading, detail] = comparisonMoment(ms, clock)
-    if (clock.sequence) {
+    if (clock.sequence && isArrhythmia(clock.condition)) {
+      const { index, rrMs } = clock.sequence.frame(ms)
+      tracks(clock, ms)
+      if (ms < firstQrs - 1e-8) {
+        setText('timeOrigin', '距首个 QRS')
+        setText('sinceQRS', Math.round(firstQrs - ms) + ' ms')
+      } else {
+        setText('timeOrigin', '第 ' + (index + 1) + ' 个 QRS')
+        setText('sinceQRS', 'RR ' + Math.round(rrMs!) + ' ms')
+      }
+    } else if (clock.sequence) {
       const { index, dropped, pr, ventricularEctopic, atrialEctopic } = clock.sequence.frame(ms)
       const early = ventricularEctopic || atrialEctopic
       const sinus = isSinusRate(clock.condition)
@@ -389,5 +503,7 @@ export function lessonPanel(jump: (ms: number, lead?: number) => void) {
     setText('pointTitle', heading)
     setText('pointBody', detail)
   }
-  return { configure, draw }
+  const leadAt = (ms: number) =>
+    destinations.find((d) => d.time === ms && d.lead !== undefined)?.lead
+  return { configure, draw, leadAt }
 }

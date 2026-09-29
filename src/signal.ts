@@ -1,5 +1,5 @@
 // A single source for chart samples, numerical readouts and timing.
-import { LEADS, NORMAL_END, QRS_START, voltages } from './leads.ts'
+import { FLUTTER_PEAK, LEADS, NORMAL_END, QRS_START, voltages } from './leads.ts'
 import type { Rhythm } from './rhythm.ts'
 import type { AVSequence, SequenceEvent, SequenceKind } from './sequence.ts'
 
@@ -78,10 +78,11 @@ export function signals(clock: Rhythm) {
 export function sequenceFocus(kind: SequenceKind | undefined, event: SequenceEvent) {
   if (kind === 'pac') return event.kind === 'p' && !!event.ectopic
   if (kind === 'pvc') return event.kind === 'qrs' && !!event.ectopic
+  if (kind === 'vt') return event.kind === 'qrs'
   return event.dropped
 }
 
-// P and QRS occupy separate label rows, even when their peaks coincide.
+// Atrial and ventricular waves occupy separate rows, even at coincident peaks.
 // Reserve space for the teaching feature before filling in ordinary beats.
 export function sequenceLabels(
   events: readonly SequenceEvent[],
@@ -107,9 +108,12 @@ export function sequenceLabels(
       if (focus !== priority || kind === 't' || time < start || time >= start + span) continue
       const qrs = kind === 'qrs'
       const dropped = focus && event.dropped
-      let text = qrs ? 'QRS' : 'P'
+      let text = qrs ? 'QRS' : kind === 'f' ? 'F' : 'P'
       let size = qrs ? 25 : 9
-      if (dropped) {
+      if (qrs && rhythm === 'vt') {
+        text = compact ? 'QRS' : '宽 QRS'
+        size = compact ? 25 : 40
+      } else if (dropped) {
         text = compact ? 'P×' : 'P 未下传'
         size = compact ? 17 : 46
       } else if (focus) {
@@ -126,34 +130,93 @@ export function sequenceLabels(
   return labels
 }
 
+// AF has no P row. Show actual adjacent R-to-R times there, never a
+// multiple of RR when a tight layout omits one or more QRS captions.
+export function rrIntervals(
+  events: readonly SequenceEvent[],
+  start: number,
+  span: number,
+  width: number,
+) {
+  const intervals: { left: number; right: number; ms: number }[] = []
+  let previous: number | undefined
+  for (const event of events) {
+    if (event.kind !== 'qrs' || event.time < start || event.time >= start + span) continue
+    if (previous !== undefined) {
+      const left = ((previous - start) * width) / span
+      const right = ((event.time - start) * width) / span
+      if (right - left >= 42) intervals.push({ left, right, ms: event.time - previous })
+    }
+    previous = event.time
+  }
+  return intervals
+}
+
 export function sequenceActivity(sequence: AVSequence, time: number) {
   const frame = sequence.frame(time)
   const { atrialMs, ventricularRef: ref, dropped, pr, atrialEctopic, ventricularEctopic } = frame
-  const independent = sequence.kind === 'complete'
-  const p = atrialMs >= frame.activation.pStart && atrialMs < frame.activation.pEnd
+  const { kind } = sequence
   const qrs = ref >= QRS_START && ref < NORMAL_END
   const t = ref >= 272 && ref < 512
-  const missed = dropped && sequence.kind !== 'pvc'
-  let feature = missed && p
-  if (independent) feature = qrs
-  if (sequence.kind === 'tachy' || sequence.kind === 'brady') feature = frame.index === 1 && qrs
-  if (sequence.kind === 'pac') feature = !!atrialEctopic && p
-  if (sequence.kind === 'pvc') feature = !!ventricularEctopic && qrs
+  // Flutter is continuous. The F control picks out its trough, while in
+  // fibrillation the same control points between ventricular complexes.
+  const f = kind === 'afl' && Math.abs(atrialMs - FLUTTER_PEAK) < 30
+  const baseline = kind === 'af' && ref >= 512
+  const p =
+    kind !== 'af' &&
+    kind !== 'afl' &&
+    atrialMs >= frame.activation.pStart &&
+    atrialMs < frame.activation.pEnd
+  const missed = dropped && kind !== 'pvc'
+  let feature: boolean
+  switch (kind) {
+    case 'complete':
+      feature = qrs
+      break
+    case 'tachy':
+    case 'brady':
+      feature = frame.index === 1 && qrs
+      break
+    case 'pac':
+      feature = !!atrialEctopic && p
+      break
+    case 'pvc':
+      feature = !!ventricularEctopic && qrs
+      break
+    case 'af':
+    case 'vt':
+      feature = frame.index === 2 && qrs
+      break
+    case 'afl':
+      feature = frame.index === 0 && qrs
+      break
+    default:
+      feature = missed && p
+  }
 
   let atrium = '',
     ventricle = ''
   if (p) atrium = atrialEctopic ? '房早 P′ 波' : missed ? 'P 波未下传' : 'P 波'
-  if (qrs) ventricle = ventricularEctopic ? '室早 QRS' : independent ? '逸搏 QRS' : 'QRS'
-  if (t) ventricle = ventricularEctopic ? '室早 T 波' : 'T 波'
+  if (p && kind === 'vt') atrium = '独立 P 波'
+  if (f) atrium = 'F 波'
+  if (baseline) atrium = 'f 波 · 基线不规则'
+  if (qrs) {
+    if (kind === 'vt') ventricle = '室速宽 QRS'
+    else if (kind === 'complete') ventricle = '逸搏 QRS'
+    else if (kind === 'af' && frame.rrMs) ventricle = 'QRS · RR ' + Math.round(frame.rrMs) + ' ms'
+    else ventricle = ventricularEctopic ? '室早 QRS' : 'QRS'
+  }
+  if (t) ventricle = kind === 'pvc' && ventricularEctopic ? '室早 T 波' : 'T 波'
   let cue = atrium && ventricle ? atrium + ' · ' + ventricle : atrium || ventricle
   if (!cue) {
     if (missed) cue = '本拍未下传'
-    else if (independent) cue = '房室分离'
+    else if (kind === 'complete' || kind === 'vt') cue = '房室分离'
+    else if (kind === 'afl') cue = '连续 F 波'
     else if (pr !== null && atrialMs < pr) cue = '房室传导'
     else if (ref < 272) cue = 'ST 段'
     else cue = ventricularEctopic ? '室早后间歇' : '等待下一拍'
   }
-  return { p, qrs, t, feature, cue, frame }
+  return { p, f, baseline, qrs, t, feature, cue, frame }
 }
 
 export function layoutBoxes(layout: GridLayout, w: number, h: number, selected: number) {

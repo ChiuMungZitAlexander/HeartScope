@@ -2,12 +2,12 @@ import type { Object3D, Vector3 } from 'three'
 import type { Coordinates, Drawing, Point } from './anatomy.ts'
 import type { Condition } from './conduction.ts'
 import type { BeatState } from './cycle.ts'
-import { PVC_QRS_MS } from './leads.ts'
+import { fibrillationAngles, FLUTTER_PEAK, FLUTTER_PERIOD, PVC_QRS_MS } from './leads.ts'
 import { referencePaths, type Activation, type PathId } from './network.ts'
 import type { SequenceFrame } from './sequence.ts'
 
 type Knot = readonly [x: number, y: number, z: number, activationMs: number]
-type Route = PathId | 'stub' | 'pvc'
+type Route = PathId | 'stub' | 'pvc' | 'af' | 'afl'
 interface Sample {
   x: number
   y: number
@@ -56,9 +56,88 @@ export function pvcDelay(point: Coordinates) {
   return PVC_QRS_MS * Math.min(1, distance(PVC_SITE, point) / PVC_RADIUS)
 }
 
+// Six short wavelets in the two atria, driven in pairs by the same three
+// modulated phases as the f waves. No wavelet represents a sinus pacemaker.
+// https://www.msdmanuals.com/professional/cardiovascular-disorders/specific-cardiac-arrhythmias/atrial-fibrillation
+const wavelets = [
+  [
+    [418, 387, 71],
+    [455, 433, 128],
+    [510, 449, 174],
+  ],
+  [
+    [492, 557, -8],
+    [440, 500, -28],
+    [413, 456, -84],
+  ],
+  [
+    [570, 345, 44],
+    [599, 307, -25],
+    [593, 343, -86],
+  ],
+  [
+    [671, 383, 27],
+    [711, 402, 97],
+    [780, 415, 98],
+  ],
+  [
+    [889, 451, -80],
+    [821, 465, -135],
+    [765, 431, -145],
+  ],
+  [
+    [906, 381, 39],
+    [873, 346, 109],
+    [819, 364, 133],
+  ],
+] as const
+export const AF_SITE = wavelets[0][0]
+export const AF_COUNT = wavelets.length
+export const AF_SCALE = 250
+const turn = 2 * Math.PI
+function wavePhase(angles: number[], i: number) {
+  const phase = angles[i % 3] / turn + i * 0.37
+  return phase - Math.floor(phase)
+}
+
+// Find the nearest passage through the selected point. A signed phase
+// difference keeps the correction continuous across the recording boundary.
+export function waveletTime(time: number, period: number, i: number, point: Coordinates) {
+  const target = distance(wavelets[i][0], point) / AF_SCALE + 0.04
+  const phase = (ms: number) => wavePhase(fibrillationAngles(ms, period), i)
+  for (let n = 0; n < 4; n++) {
+    const here = phase(time)
+    const diff = target - here
+    const slope = (phase(time + 1) - here + 1) % 1
+    time += (diff - Math.round(diff)) / slope
+  }
+  return time
+}
+
+// Typical flutter descends the RA free wall, crosses the cavotricuspid
+// isthmus, then ascends the septum. Tilt the loop with the valve annulus.
+// https://doi.org/10.1093/eurheartj/ehz467
+function flutterPoint(ms: number) {
+  // The septal wave passes near the AV node just after the F trough.
+  const a = turn * ((ms % FLUTTER_PERIOD) / FLUTTER_PERIOD - 0.25)
+  return [518 - 104 * Math.cos(a), 540 + 96 * Math.sin(a), -56 - 128 * Math.sin(a)] as const
+}
+export const FLUTTER_SITE = flutterPoint(FLUTTER_PEAK)
+export function flutterDelay([x, y, z]: Coordinates, left: boolean) {
+  if (left)
+    return (FLUTTER_PERIOD * 0.75 + Math.hypot(x - 622, y - 540, z + 56) * 0.2) % FLUTTER_PERIOD
+  const a = Math.atan2((y - 540) / 96, (518 - x) / 104)
+  return ((a / turn + 1.25) % 1) * FLUTTER_PERIOD
+}
+
 // Cache by anatomy, never by frame, rate, PR or beat number. All conducted
 // AV beats and both incomplete blocks use the intact geometry.
-export function electricalLayers(THREE: Drawing, root: Object3D, point: Point) {
+export function electricalLayers(
+  THREE: Drawing,
+  root: Object3D,
+  point: Point,
+  waves = new Float32Array(4 * AF_COUNT),
+) {
   const layers = new Map<Condition, ReturnType<typeof makeElectric>>()
   let active: ReturnType<typeof makeElectric> | undefined
   const state = { t: 0 }
@@ -75,17 +154,22 @@ export function electricalLayers(THREE: Drawing, root: Object3D, point: Point) {
     const activation = timing && 'activation' in timing ? timing.activation : timing
     const specialBeat = frame?.dropped || frame?.atrialEctopic || frame?.ventricularEctopic
     const route =
-      condition === 'rbbb' || condition === 'lbbb' || condition === 'complete' || specialBeat
+      condition === 'rbbb' ||
+      condition === 'lbbb' ||
+      condition === 'complete' ||
+      condition === 'af' ||
+      condition === 'afl' ||
+      specialBeat
         ? condition
         : 'normal'
     active = layers.get(route)
     if (!active) {
-      active = makeElectric(THREE, root, point, route)
+      active = makeElectric(THREE, root, point, route, waves)
       layers.set(route, active)
     }
     active.electric.visible = true
     state.t = frame?.ventricularMs ?? t
-    active.update(state, move, activation, frame?.atrialMs)
+    active.update(state, move, activation, frame?.atrialMs, frame?.atrialPeriod)
   }
 }
 
@@ -94,13 +178,16 @@ export function makeElectric(
   root: Object3D,
   point: Point,
   condition: Condition = 'normal',
+  waves = new Float32Array(4 * AF_COUNT),
 ) {
   const rightBlocked = condition === 'rbbb'
   const leftBlocked = condition === 'lbbb'
   const dropped = condition === 'mobitz1' || condition === 'mobitz2'
   const escape = condition === 'complete'
   const pac = condition === 'pac'
-  const pvc = condition === 'pvc'
+  const ventricular = condition === 'pvc' || condition === 'vt'
+  const af = condition === 'af'
+  const flutter = condition === 'afl'
   const avBlocked = condition === 'mobitz1' || escape
   const blockSite: readonly [number, number, number] | null = rightBlocked
     ? BLOCK_SITE
@@ -137,14 +224,16 @@ export function makeElectric(
   const FIBER = 0,
     ATRIAL = 1,
     SILENT = 2,
-    MYOCARDIUM = 3
+    MYOCARDIUM = 3,
+    WAVELET = 4
   function path(
     route: Route | readonly [PathId, PathId],
     knots: Knot[],
     diameter: number,
     { style = FIBER, tip = false }: { style?: number; tip?: boolean } = {},
   ) {
-    if ((dropped && style !== ATRIAL && route !== 'his') || (pvc && style === FIBER)) style = SILENT
+    if ((dropped && style !== ATRIAL && route !== 'his') || (ventricular && style === FIBER))
+      style = SILENT
     const join = typeof route === 'string' ? Infinity : referencePaths[route[0]].end
     const nodes = knots.map(([x, y, z]) => new THREE.Vector3(x, y, z))
     const curve = new THREE.CatmullRomCurve3(nodes)
@@ -161,6 +250,7 @@ export function makeElectric(
         // Curved strips meet the radial wave at each vertex, even between knots.
         if (pac && style === ATRIAL) ref = pacDelay([p.x, p.y, p.z])
         if (route === 'pvc') ref = referencePaths.his.end + pvcDelay([p.x, p.y, p.z])
+        if (route === 'af') ref = p.distanceTo(nodes[0]) / AF_SCALE
         const ms = style === SILENT ? -1 : ref
         distance += p.distanceTo(prev)
         const width = diameter * (tip ? 1 - 0.69 * u ** 2 : 1 - 0.1 * u)
@@ -190,7 +280,23 @@ export function makeElectric(
     }
     samples[samples.length - 1].last = true
   }
-  if (pac) {
+  if (af) {
+    wavelets.forEach((points, i) => {
+      waves.set(points[0], 4 * i)
+      path(
+        'af',
+        points.map((p, index): Knot => [...p, index]),
+        9,
+        { style: WAVELET + i },
+      )
+    })
+  } else if (flutter) {
+    const ring = Array.from({ length: 21 }, (_, i): Knot => {
+      const ms = (FLUTTER_PERIOD * i) / 20
+      return [...flutterPoint(ms), ms]
+    })
+    path('afl', ring, 8, { style: ATRIAL })
+  } else if (pac) {
     // Replace both sinus paths. The low focus spreads superiorly in the
     // atria and reaches the AV node for otherwise normal conduction.
     const atrial = (points: (readonly [number, number, number])[]) =>
@@ -442,7 +548,7 @@ export function makeElectric(
     ])
   }
 
-  if (pvc) {
+  if (ventricular) {
     // A myocardial wave from the RV, not an antegrade His/Purkinje pulse.
     const spread = (...points: (readonly [number, number, number])[]) =>
       path(
@@ -475,7 +581,7 @@ export function makeElectric(
     const paths = activation?.paths ?? referencePaths
     for (let i = 0; i < samples.length; i++) {
       const { route, ref, style } = samples[i]
-      if (style === SILENT) continue
+      if (style === SILENT || route === 'af' || route === 'afl') continue
       if (route === 'pvc') {
         const ms = ref + (activation?.qrsStart ?? referencePaths.his.end) - referencePaths.his.end
         lineData.setY(2 * i, ms)
@@ -505,7 +611,12 @@ export function makeElectric(
   const time = { value: 0 }
   const atrialTime = { value: 0 }
   const mat = new THREE.ShaderMaterial({
-    uniforms: { ms: time, atrialMs: atrialTime },
+    uniforms: {
+      ms: time,
+      atrialMs: atrialTime,
+      flutter: { value: flutter },
+      waves: { value: waves },
+    },
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -531,12 +642,17 @@ export function makeElectric(
       }`,
     fragmentShader: `
       uniform float ms, atrialMs;
+      uniform bool flutter;
+      uniform vec4 waves[${AF_COUNT}];
       varying vec4 info;
       varying float style;
       void main() {
         float r = abs(info.x);
         float rad = info.y;
-        float age = (style>.5 && style<1.5 ? atrialMs : ms)-info.z;
+        bool atrial = style>.5 && style<1.5;
+        float age = (atrial ? atrialMs : ms)-info.z;
+        if (flutter && atrial) age = mod(age,${FLUTTER_PERIOD.toFixed(1)});
+        if (style > 3.5) age = 100.*(waves[int(style-3.5)].w-info.z);
         // Silent strips carry -1 and must not pulse at the start of a cycle.
         float conducting = step(0.,info.z);
         float pulse = conducting*smoothstep(0.,.5,age) * (1.-smoothstep(3.,35.,age));
@@ -625,10 +741,17 @@ export function makeElectric(
       material.uniforms.power.value = power
     }
   }
-  const pacemaker = pac ? addNode('房早起点', [...PAC_SITE, 0], 9.8) : addNode('窦房结', SA, 9.8)
+  const pacemaker =
+    af || flutter
+      ? null
+      : pac
+        ? addNode('房早起点', [...PAC_SITE, 0], 9.8)
+        : addNode('窦房结', SA, 9.8)
   const av = addNode('房室结', AV, 8.5, avBlocked)
   const focus = escape ? addNode('交界性逸搏', junction, 8.5) : null
-  const premature = pvc ? addNode('室早起点', [...PVC_SITE, 160], 10.5) : null
+  const ventricularFocus = ventricular
+    ? addNode(condition === 'vt' ? '室速起点' : '室早起点', [...PVC_SITE, 160], 10.5)
+    : null
 
   // The marker follows the 3D obstruction but faces the viewer at every angle.
   const marker = blockSite
@@ -678,7 +801,13 @@ export function makeElectric(
     return x * x * (3 - 2 * x)
   }
   const diff = new THREE.Vector3()
-  function update(s: Pick<BeatState, 't'>, move = point, activation?: Activation, atrialMs = s.t) {
+  function update(
+    s: Pick<BeatState, 't'>,
+    move = point,
+    activation?: Activation,
+    atrialMs = s.t,
+    period = 1000,
+  ) {
     retime(activation)
     time.value = s.t
     const t = (atrialTime.value = atrialMs)
@@ -686,18 +815,24 @@ export function makeElectric(
     const paths = activation?.paths ?? referencePaths
     const incoming = paths.internodal,
       outgoing = paths.his
-    pacemaker(move, 1 - ramp(5, 62, t) + (pac ? 0 : ramp(rr - 10, rr, t)))
-    const rise = ramp(incoming.end, incoming.end + 4, t)
+    if (af) {
+      const angles = fibrillationAngles(t, period)
+      for (let i = 0; i < AF_COUNT; i++) waves[4 * i + 3] = wavePhase(angles, i)
+    }
+    pacemaker?.(move, 1 - ramp(5, 62, t) + (pac ? 0 : ramp(rr - 10, rr, t)))
+    // Only the atrial impulses that actually conduct activate AV and His.
+    const avMs = af || flutter ? s.t : t
+    const rise = ramp(incoming.end, incoming.end + 4, avMs)
     const scale =
       (outgoing.end - outgoing.start) / (referencePaths.his.end - referencePaths.his.start)
-    av(move, rise * (1 - ramp(outgoing.start + scale, outgoing.end - 2 * scale, t)))
+    av(move, rise * (1 - ramp(outgoing.start + scale, outgoing.end - 2 * scale, avMs)))
     if (focus) {
       const age = s.t - outgoing.start
       focus(move, age < 0 ? 0 : 1 - ramp(6, 45, age))
     }
-    if (premature) {
+    if (ventricularFocus) {
       const age = s.t - (activation?.qrsStart ?? referencePaths.his.end)
-      premature(move, age < 0 ? 0 : 1 - ramp(6, 65, age))
+      ventricularFocus(move, age < 0 ? 0 : 1 - ramp(6, 65, age))
     }
     if (marker && blockSite) marker.position.copy(move(...blockSite))
     for (const p of samples) p.current = move(p.x, p.y, p.z)

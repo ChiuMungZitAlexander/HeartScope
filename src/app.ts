@@ -5,6 +5,7 @@ import {
   sequences,
   sequenceClock,
   isSinusRate,
+  isArrhythmia,
   isPremature,
   type SequenceKind,
 } from './sequence.ts'
@@ -93,7 +94,11 @@ function setBPM(value: number) {
   const local = wrap(t, clock.rr)
   // Changing the comparison rate must not move an independent clock.
   if (clock.sequence) {
-    if (clock.condition !== 'complete' && !isSinusRate(clock.condition))
+    if (
+      clock.condition !== 'complete' &&
+      !isSinusRate(clock.condition) &&
+      !isArrhythmia(clock.condition)
+    )
       t = (t / clock.rr) * next.rr
   } else {
     t =
@@ -114,11 +119,18 @@ function displayRate() {
   const premature = isPremature(clock.condition)
   $('app').classList.toggle('multi', multi)
   $('app').classList.toggle('premature', premature)
-  $('bandKey').classList.toggle('noBand', sinus || clock.condition === 'complete')
-  const label = sinus ? '对照' : premature ? '基础' : '心房率'
+  $('bandKey').classList.toggle(
+    'noBand',
+    sinus ||
+      clock.condition === 'complete' ||
+      clock.condition === 'af' ||
+      clock.condition === 'afl',
+  )
+  const label = sinus || isArrhythmia(clock.condition) ? '对照' : premature ? '基础' : '心房率'
   $('rateLabel').hidden = !multi
   setText('rateLabel', label)
-  const rateName = sinus || premature ? label + '心率' : multi ? '心房率' : '心率'
+  const rateName =
+    sinus || premature || isArrhythmia(clock.condition) ? label + '心率' : multi ? '心房率' : '心率'
   const side = peerName(clock)
   setText('peerScene', side)
   $('peerScene').title = '只看' + side + '侧'
@@ -214,6 +226,10 @@ function frame(now: number) {
       tour += Math.min(delta, 180)
       const step = replayAt(tour, clock)
       t = step.time
+      if (isArrhythmia(clock.condition) && previousTime !== t) {
+        const lead = panelLesson.leadAt(t)
+        if (lead !== undefined && lead !== Number($('lead').value)) trace.selectFeatureLead(lead)
+      }
       if (step.done) play(false)
     }
   }

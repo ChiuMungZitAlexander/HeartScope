@@ -1,6 +1,6 @@
 import type { ComparisonClock } from './conduction.ts'
 import { phases } from './cycle.ts'
-import { LEADS, QRS_START, NORMAL_END, BUNDLE_END, PVC_QRS_MS } from './leads.ts'
+import { LEADS, QRS_START, NORMAL_END, BUNDLE_END, PVC_QRS_MS, FLUTTER_PERIOD } from './leads.ts'
 import {
   traceBoxes,
   feature,
@@ -17,13 +17,39 @@ import {
   sequenceActivity,
   sequenceLabels,
   sequenceFocus,
+  rrIntervals,
 } from './signal.ts'
-import { isPremature, isSinusRate } from './sequence.ts'
+import { isArrhythmia, isPremature, isSinusRate, type SequenceFrame } from './sequence.ts'
 
 import { $, setText as text, context2d } from './dom.ts'
 import type { BeatState } from './cycle.ts'
 import type { Layout, Scene, TraceBox } from './comparison.ts'
 import type { Signals } from './signal.ts'
+import type { Rhythm } from './rhythm.ts'
+
+// The normal pane can have a different clock. A fixed window in AF is
+// the mean cycle length, not an assertion that successive beats are equal.
+export function beatWindow(clock: Rhythm) {
+  const { condition, sequence, rr } = clock
+  if (sequence && (isSinusRate(condition) || isArrhythmia(condition))) {
+    const span = condition === 'afl' ? FLUTTER_PERIOD * sequence.value : 60000 / sequence.value
+    return { span, label: condition === 'af' ? '平均周期' : '单拍' }
+  }
+  return { span: rr, label: isPremature(condition) ? '参考周期' : '单拍' }
+}
+
+// A premature atrial beat resets the atrial clock. A longer PR delays
+// the ventricle without prolonging atrial contraction. In VT the atrial
+// phase can also take precedence during independent ventricular filling.
+export function concurrentPhase(clock: ComparisonClock, phase: number, frame?: SequenceFrame) {
+  const { condition } = clock
+  if (!frame || condition === 'af' || condition === 'afl') return -1
+  if (phase < 2) return condition === 'vt' ? 6 : -1
+  const source =
+    isSinusRate(condition) || condition === 'vt' ? frame.activation : clock.baseline.activation
+  if (frame.atrialMs >= source.qrsStart) return -1
+  return frame.atrialMs < phases[1][0] ? 0 : 1
+}
 
 interface TimelineControls {
   seek(time: number, fromChart?: boolean): void
@@ -80,6 +106,7 @@ export function timeline(api: TimelineControls) {
     bg = context2d(base)
   const layoutButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-layout]'))
   const waveButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-wave]'))
+  const atrialKey = waveButtons.find((b) => b.dataset.wave === '49')!
   const stops = phases.map(([, title, , ref]) => {
     const b = document.createElement('button')
     b.textContent = title
@@ -243,11 +270,15 @@ export function timeline(api: TimelineControls) {
     clock = newClock
     groupOption.hidden = groupOption.disabled = !clock.sequence
     displaySpan = clock.sequence?.span ?? clock.rr
-    beatSpan =
-      scene !== 'normal' && clock.sequence && isSinusRate(clock.condition)
-        ? 60000 / clock.sequence.value
-        : clock.rr
-    beatOption.textContent = isPremature(clock.condition) ? '参考周期' : '单拍'
+    const timing = scene === 'normal' ? clock.baseline : clock
+    const beat = beatWindow(timing)
+    beatSpan = beat.span
+    beatOption.textContent = beat.label
+    const af = timing.condition === 'af'
+    const flutter = timing.condition === 'afl'
+    atrialKey.textContent = af ? '基线' : flutter ? 'F 波' : 'P 波'
+    atrialKey.title = af ? '定位基线上的细小 f 波' : flutter ? '定位房扑 F 波' : 'P 波，心房去极化'
+    stops[0].hidden = stops[1].hidden = af || flutter
     const keys = leads()
     if (layout === 'key' && (followPrimary || !keys.includes(selected))) choose(keys[0])
     $('keyLayout').title = keys.map((i) => LEADS[i]).join('、')
@@ -267,6 +298,7 @@ export function timeline(api: TimelineControls) {
   function stopTitles(time: number) {
     const timing = scene === 'normal' ? clock.baseline : clock
     for (let i = 0; i < stops.length; i++) {
+      if (stops[i].hidden) continue
       const [, title, , ref] = phases[i]
       const at = timing.sequence
         ? timing.sequence.jump(time, ref, true)
@@ -277,18 +309,12 @@ export function timeline(api: TimelineControls) {
   }
   function detail(s: BeatState, time: number) {
     const timing = scene === 'normal' ? clock.baseline : clock
-    const { p, qrs, t, feature, cue, frame } = activity(time)
+    const { p, f, baseline, qrs, t, feature, cue, frame } = activity(time)
     const phase = timing.condition === 'lbbb' && s.rv ? s.rv.phase : s.phase
-    // A premature atrial beat resets the atrial clock. In the AV examples
-    // a longer PR delays the ventricle without prolonging atrial contraction.
-    let atrium = -1
-    const atrialEnd = isSinusRate(timing.condition)
-      ? timing.activation.qrsStart
-      : clock.baseline.activation.qrsStart
-    if (frame && phase >= 2 && frame.atrialMs < atrialEnd)
-      atrium = frame.atrialMs < phases[1][0] ? 0 : 1
+    const vt = timing.condition === 'vt'
+    const other = concurrentPhase(clock, phase, frame)
     const ectopic = frame?.atrialEctopic ? 1 : frame?.ventricularEctopic ? 2 : 0
-    const phaseKey = s.phase * 10 + (s.rv?.phase ?? 0) + 100 * (atrium + 1) + 1000 * ectopic
+    const phaseKey = s.phase * 10 + (s.rv?.phase ?? 0) + 100 * (other + 1) + 1000 * ectopic
     if (lastPhase !== phaseKey) {
       lastPhase = phaseKey
       const [, title, detail] = phases[phase]
@@ -296,17 +322,21 @@ export function timeline(api: TimelineControls) {
       let explain = description
       if (phase === 0 && frame?.atrialEctopic)
         explain = '本例由心房低位的异位灶提前发出激动，形成 P′ 波。'
+      if (vt && phase < 2) explain = '本例窦房结独立驱动心房，心室按更快的节律激动。'
       if (phase === 2 && frame?.ventricularEctopic)
-        explain = '本例由右心室提前发出激动，形成宽大的 QRS 波群。'
-      if (atrium >= 0) {
-        const concurrent = atrium === 0 && frame?.atrialEctopic ? '心房异位激动' : phases[atrium][1]
+        explain = vt
+          ? '本例由右心室连续发出激动，形成形态相似的宽 QRS 波群。'
+          : '本例由右心室提前发出激动，形成宽大的 QRS 波群。'
+      if (other === 6) explain += '此时心室正在充盈。'
+      else if (other >= 0) {
+        const concurrent = other === 0 && frame?.atrialEctopic ? '心房异位激动' : phases[other][1]
         explain += '此时也有' + concurrent + '。'
       }
       text('phase', name)
       text('explain', explain)
       $('miniPhaseText').textContent = name
       stops.forEach((b, i) => {
-        const active = i === phase || i === atrium
+        const active = i === phase || i === other
         b.classList.toggle('current', active)
         b.setAttribute('aria-current', active ? 'step' : 'false')
       })
@@ -317,7 +347,12 @@ export function timeline(api: TimelineControls) {
       text(id, open ? '开放' : '关闭')
     }
     if (clock.sequence) stopTitles(time)
-    const waves: Record<string, boolean> = { '49': p, '193': qrs, '412': t, feature }
+    const waves: Record<string, boolean> = {
+      '49': p || f || baseline,
+      '193': qrs,
+      '412': t,
+      feature,
+    }
     for (const b of waveButtons) b.classList.toggle('active', waves[b.dataset.wave ?? ''])
     text('electrical', cue)
     const ms = Math.round(wrap(time, displaySpan))
@@ -365,6 +400,8 @@ export function timeline(api: TimelineControls) {
     return {
       frame: undefined,
       p: !beforeP && ref < 104,
+      f: false,
+      baseline: false,
       qrs: ref >= QRS_START && ref < stop,
       t: ref >= startT && ref < 512,
       feature:
@@ -496,19 +533,26 @@ export function timeline(api: TimelineControls) {
       bg.fillStyle = label.focus ? '#ffd29a' : label.qrs ? '#ffc893' : '#d3dfef'
       bg.fillText(label.text, x, y, label.width)
     }
-    if (layout !== 'single' || box.h < 62 || !isSinusRate(clock.condition)) return
-    const spacing = (box.w * beatSpan) / span
-    if (spacing < 120) return
-    const [a, b] = labels.filter((label) => label.qrs)
-    if (!a || !b || Math.abs(b.x - a.x - spacing) > 1) return
-    const middle = box.x + (a.x + b.x) / 2
-    const y = box.y + box.h - 8
+  }
+  function markIntervals(box: TraceBox, intervals: ReturnType<typeof rrIntervals>) {
+    const af = clock.condition === 'af'
+    const y = af ? box.y + 8 : box.y + box.h - 8
     bg.strokeStyle = '#ffb37088'
     bg.lineWidth = 1
-    line(bg, box.x + a.x + 17, y, middle - 37, y)
-    line(bg, middle + 37, y, box.x + b.x - 17, y)
     bg.fillStyle = '#ffc893'
-    bg.fillText('RR ' + Math.round(beatSpan) + ' ms', middle, y + 4, 68)
+    for (const { left, right, ms } of intervals) {
+      const gap = right - left
+      if (!af && gap < 120) break
+      const middle = box.x + (left + right) / 2
+      const inset = af ? 5 : 17
+      if (gap >= 2 * (inset + 42)) {
+        line(bg, box.x + left + inset, y, middle - 37, y)
+        line(bg, middle + 37, y, box.x + right - inset, y)
+      }
+      const text = (gap < 76 ? '' : 'RR ') + Math.round(ms) + ' ms'
+      bg.fillText(text, middle, y + 4, Math.min(gap - 8, 68))
+      if (!af) break
+    }
   }
   function featureLabel(box: TraceBox) {
     if (clock.free || !box.blocked || box.h < 48 || !['key', 'single'].includes(layout)) return
@@ -595,6 +639,13 @@ export function timeline(api: TimelineControls) {
     const labels =
       events && sequenceLabels(events, start, span, boxes[0].w, beatSpan, clock.sequence?.kind)
     const bands = events?.filter((e) => sequenceFocus(clock.sequence?.kind, e))
+    const intervals =
+      events &&
+      layout === 'single' &&
+      boxes[0].h >= 62 &&
+      (clock.condition === 'af' || isSinusRate(clock.condition))
+        ? rrIntervals(events, start, span, boxes[0].w)
+        : undefined
     // The experimental band may belong to the overlaid row. Paint all
     // backgrounds before either trace so the normal line keeps its contrast.
     for (const b of boxes) {
@@ -610,8 +661,10 @@ export function timeline(api: TimelineControls) {
     for (const b of boxes) {
       if (!b.overlay && vol && b.lead === selected) wave(b, 12)
       wave(b, b.lead)
-      if (b.blocked && labels) markSequence(b, labels)
-      else {
+      if (b.blocked && labels) {
+        markSequence(b, labels)
+        if (intervals) markIntervals(b, intervals)
+      } else {
         landmarks(b)
         featureLabel(b)
       }

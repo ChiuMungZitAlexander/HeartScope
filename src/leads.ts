@@ -1,7 +1,6 @@
 import type { Condition } from './conduction.ts'
 
-// Illustrative sinus beats. The input is the electrical reference time
-// after mapping heart rate and conduction intervals. Output is in mV.
+// Illustrative ECG templates. Output is in mV.
 // Shape and polarity references: https://ecg.utah.edu/lesson/3
 // https://www.ncbi.nlm.nih.gov/books/NBK549803/
 // Limb lead identities: https://doi.org/10.1161/CIRCULATIONAHA.106.180200
@@ -23,6 +22,8 @@ export const LEADS = Object.freeze([
 export const QRS_START = 160,
   NORMAL_END = 245,
   PVC_QRS_MS = 140,
+  FLUTTER_PERIOD = 200,
+  FLUTTER_PEAK = 140,
   BUNDLE_END = 300,
   RBBB_END = BUNDLE_END,
   R_PRIME = 265,
@@ -129,11 +130,13 @@ const incompleteLeft = [
 // https://www.ncbi.nlm.nih.gov/books/NBK559204/
 const prematureP = [0.055, -0.17, 0.092, 0.078, 0.018, -0.04, -0.061, -0.045]
 
-// Right ventricular outflow example. The sequence maps reference 160–245
-// onto PVC_QRS_MS. The sinus P wave, if coincident, is added independently.
+// Right ventricular outflow example, shared by a PVC and monomorphic VT.
+// The sequence maps reference 160–245 onto PVC_QRS_MS. Any sinus P wave
+// comes from a separate clock.
 // https://pmc.ncbi.nlm.nih.gov/articles/PMC9589426/
 // https://www.ncbi.nlm.nih.gov/books/NBK547713/
-const prematureVentricle = [
+// https://pmc.ncbi.nlm.nih.gov/articles/PMC10541285/
+const rightVentricularFocus = [
   morphology(-0.096, [193, 0.26], [224, -0.1]), // I
   morphology(-0.38, [193, 1.18], [209, 0.94], [231, -0.13]), // II
   morphology(0.34, [194, -1.21], [215, -0.89]), // V1
@@ -188,8 +191,9 @@ function leftBundle(t: number, i: number) {
 
 function independent(t: number, i: number, condition: Condition) {
   const [p, q, r, s, u, tr, ts, wr, ws] = sources[i]
+  const ventricular = condition === 'pvc' || condition === 'vt'
   if (t < 104) {
-    if (condition === 'pvc') return 0
+    if (ventricular || condition === 'af' || condition === 'afl') return 0
     const gate = ramp(t / 14) * ramp((104 - t) / 15)
     if (condition === 'pac') return gate * prematureP[i] * bell(t, 49, 16, 21)
     // The example P wave in V1 is biphasic.
@@ -197,7 +201,7 @@ function independent(t: number, i: number, condition: Condition) {
     return gate * p * bell(t, i === 3 ? 42 : 49, 19, 20)
   }
   if (t <= QRS_START || t >= 512) return 0
-  if (condition === 'pvc') return ventricularTemplate(t, prematureVentricle[i])
+  if (ventricular) return ventricularTemplate(t, rightVentricularFocus[i])
   if (condition === 'irbbb') return ventricularTemplate(t, incompleteRight[i])
   if (condition === 'ilbbb') return ventricularTemplate(t, incompleteLeft[i])
   if (condition === 'lbbb') return leftBundle(t, i)
@@ -218,13 +222,67 @@ function independent(t: number, i: number, condition: Condition) {
   return recovery(t, u, NORMAL_END)
 }
 
+// Derive the four dependent leads before addition or display scaling.
+function limbLeads(I: number, II: number) {
+  return [I, II, II - I, -(I + II) / 2, I - II / 2, II - I / 2]
+}
+
+function checkAtrialTime(ms: number, period: number) {
+  if (!Number.isFinite(ms)) throw new TypeError('Atrial time must be finite')
+  if (!Number.isFinite(period) || period <= 0) throw new RangeError('Invalid atrial period')
+}
+
+/** Shared AF phases in radians. Integer cycle counts let each wave loop smoothly. */
+export function fibrillationAngles(ms: number, period: number): number[] {
+  checkAtrialTime(ms, period)
+  const phase = (2 * Math.PI * (ms % period)) / period
+  const angle = (hz: number) => Math.round((hz * period) / 1000) * phase
+  return [
+    angle(6.63) + 0.67 * Math.sin(angle(1.21)) + 0.8 * Math.sin(phase),
+    angle(8.97) + 0.9 * Math.sin(angle(0.83) + 1.1),
+    angle(11.39) + 0.55 * Math.sin(angle(2.2) + 2.3),
+  ]
+}
+
+/** Continuous atrial activity in physical ms, independent of the ventricular clock. */
+export function atrialVoltages(kind: 'af' | 'afl', ms: number, period: number): number[] {
+  if (kind === 'afl') {
+    checkAtrialTime(ms, period)
+    // Typical counterclockwise flutter at 300/min. A slow descent and a
+    // quicker return in II, III and aVF, with the opposite polarity in V1.
+    // https://pmc.ncbi.nlm.nih.gov/articles/PMC5135523/
+    const t = ((ms % FLUTTER_PERIOD) + FLUTTER_PERIOD) % FLUTTER_PERIOD
+    const progress =
+      t < FLUTTER_PEAK ? t / FLUTTER_PEAK : (FLUTTER_PERIOD - t) / (FLUTTER_PERIOD - FLUTTER_PEAK)
+    // Nearly linear limbs with rounded corners at the two turning points.
+    const d = Math.min(progress, 1 - progress)
+    const slope = (d < 0.08 ? (d * d) / 0.16 : d - 0.04) / 0.92
+    const f = (progress < 0.5 ? slope : 1 - slope) - 0.24
+    const out = limbLeads(-0.036 * f, -0.33 * f)
+    out.push(0.2 * f, 0.12 * f, 0.054 * f, -0.036 * f, -0.075 * f, -0.096 * f)
+    return out
+  }
+
+  // Three frequency-modulated components create fine f waves, most visible in V1.
+  // https://www.msdmanuals.com/professional/cardiovascular-disorders/specific-cardiac-arrhythmias/atrial-fibrillation
+  const [a, b, c] = fibrillationAngles(ms, period).map(Math.sin)
+  const out = limbLeads(0.005 * a - 0.004 * b + 0.004 * c, 0.018 * a + 0.011 * b - 0.008 * c)
+  out.push(
+    0.029 * a + 0.021 * b + 0.012 * c,
+    0.017 * a + 0.013 * b + 0.011 * c,
+    0.012 * a + 0.009 * b + 0.007 * c,
+    0.009 * a - 0.004 * b + 0.006 * c,
+    0.006 * a - 0.003 * b + 0.004 * c,
+    0.003 * a - 0.004 * b + 0.004 * c,
+  )
+  return out
+}
+
+/** One beat in reference ms after mapping heart rate and conduction intervals. */
 export function voltages(t: number, condition: Condition = 'normal') {
   if (!Number.isFinite(t)) throw new TypeError('Reference time must be finite')
   t = ((t % 800) + 800) % 800
-  const I = independent(t, 0, condition)
-  const II = independent(t, 1, condition)
-  // Derive the four dependent leads at every sample, before any display scaling.
-  const out = [I, II, II - I, -(I + II) / 2, I - II / 2, II - I / 2]
+  const out = limbLeads(independent(t, 0, condition), independent(t, 1, condition))
   for (let i = 2; i < sources.length; i++) out.push(independent(t, i, condition))
   return out
 }

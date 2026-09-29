@@ -2,24 +2,9 @@
 // are in physical ms. This teaching pattern repeats, including before t=0.
 // https://www.ncbi.nlm.nih.gov/books/NBK549803/
 import { NORMAL_END, PVC_QRS_MS, QRS_START, voltages } from './leads.ts'
-import { snapTime, timeMap, type Rhythm } from './rhythm.ts'
+import { motionMap, snapTime, type Rhythm } from './rhythm.ts'
 import type { SequenceClock, SequenceEvent, SequenceFrame } from './sequence.ts'
 import { wrap } from './signal.ts'
-
-// Adapt motion between real activations. Leave early contraction unchanged,
-// then compress or extend the rest of the cycle. Both boundaries have unit
-// slope, so resetting the reference clock cannot create a jump in flow.
-function motionMap(rr: number, duration: number, fixed: number) {
-  const map = timeMap(rr, duration)
-  const pivot = Math.min(fixed, duration * 0.6)
-  const ramp = Math.min(20, (duration - pivot) / 4)
-  map.zone(pivot, 0)
-  map.zone(rr, duration - rr, [
-    [pivot + ramp, 1],
-    [rr - ramp, 1],
-  ])
-  return map
-}
 
 export function prematureClock(
   baseline: Rhythm,

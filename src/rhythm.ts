@@ -100,6 +100,25 @@ export function timeMap(end: number, rr: number) {
   return { zone, fromRef, toRef, slope }
 }
 
+export function gcd(a: number, b: number): number {
+  return b ? gcd(b, a % b) : a
+}
+
+// Adapt motion between real activations. Leave early contraction unchanged,
+// then compress or extend the rest of the cycle. Both boundaries have unit
+// slope, so resetting the reference clock cannot create a jump in flow.
+export function motionMap(rr: number, duration: number, fixed: number) {
+  const map = timeMap(rr, duration)
+  const pivot = Math.min(fixed, duration * 0.6)
+  const ramp = Math.min(20, (duration - pivot) / 4)
+  map.zone(pivot, 0)
+  map.zone(rr, duration - rr, [
+    [pivot + ramp, 1],
+    [rr - ramp, 1],
+  ])
+  return map
+}
+
 export function rhythm(bpm = 75): Rhythm {
   const activation = activate(bpm)
   const { rr } = activation
