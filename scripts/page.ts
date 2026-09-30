@@ -3,8 +3,7 @@ import { version, dependencies } from '../package.json'
 
 const root = resolve(import.meta.dir, '..')
 const read = (file: string) => Bun.file(resolve(root, file)).text()
-// Preserve the established v0.3 filename while including future patch releases.
-const label = 'v' + version.replace(/^(\d+\.\d+)\.0$/, '$1')
+const label = 'v' + version
 export const output = resolve(root, 'dist', `HeartScope-${label}.html`)
 
 async function browserBundle(minify: boolean) {
