@@ -2,7 +2,7 @@ import * as T from 'three'
 import { makeFlow } from './flow.ts'
 import { valveState } from './hemodynamics.ts'
 import type { Artery } from './perfusion.ts'
-import { perfusion } from './perfusion.ts'
+import { coronaryBands, stenosisCore, stenosisSegments, stenosisSites } from './stenosis-render.ts'
 import { territoryWeights } from './territories.ts'
 import {
   AF_COUNT,
@@ -52,7 +52,14 @@ const drawing = {
 } as const
 export type Drawing = typeof drawing
 
+const lesionShader = `
+uniform vec3 lesionCenter,lesionAxis;
+uniform float lesionPart,narrowing;
+bool nearLesion(float id,vec3 delta){
+  return narrowing>0. && abs(id-lesionPart)<.5 && dot(delta,delta)<48.*48.;
+}`
 const vertexShader = `
+${lesionShader}
 attribute float part,band;
 attribute vec3 supply;
 varying vec3 weights;
@@ -62,6 +69,14 @@ varying vec3 norm, origin;
 varying float trim;
 varying float kind, depth;
 vec3 motion(vec3 p){
+  // Scale only the radial component before cardiac motion. The tangent
+  // derivatives used for lighting then include the tapered shoulders.
+  vec3 delta=p-lesionCenter;
+  if(nearLesion(part,delta)){
+    float along=dot(delta,lesionAxis);
+    float profile=1.-smoothstep(${stenosisCore}.,29.,abs(along));
+    p-=(delta-along*lesionAxis)*narrowing*profile;
+  }
   float x=p.x, y=p.y, z=p.z;
   bool inner=(part==3.||part==4.);
   float v=smoothstep(426.,585.,y), h=clamp((y-535.)/462.,0.,1.);
@@ -112,8 +127,10 @@ void main(){
   gl_Position=projectionMatrix*mv;
 }`
 const fragmentShader = `
+${lesionShader}
 uniform vec3 selectedBed;
 uniform vec4 perfusionPhase,perfusionStrength;
+uniform float deficit;
 varying vec3 weights;
 const vec3 lad=vec3(1.,.33,.22), lcx=vec3(.66,.41,1.), rca=vec3(.14,.62,1.);
 uniform float ms, atrialMs, pEnd, recoveryRef, excitement, ten, A, delayedSide;
@@ -154,6 +171,12 @@ void main(){
       float perfusion=dot(selectedBed,perfusionStrength.xyz);
       vec3 tint=mix(bed*.48,bed*(.78+.22*perfusion),lit);
       c=tint*(.52+.50*key)+cold*(.48*rim+.24*glow)+warm*.24*spec;
+      if(deficit>0.){
+        // The hatch stays attached to the ventricular wall as it moves.
+        float hatch=smoothstep(.50,.94,sin(dot(origin,vec3(.20,.22,.13))));
+        vec3 shadow=vec3(.11,.07,.15)+vec3(.60,.34,.09)*hatch;
+        c=mix(c,shadow*(.70+.40*key),lit*sqrt(deficit)*.92);
+      }
       c+=.16*wave(weight-.5,.048)*vec3(1.,.93,.87);
     }
   }else if(kind<6.5){
@@ -187,6 +210,11 @@ void main(){
       light*=activeBed?1.25:.44;
     }else light*=.76;
     c=mix(c,vec3(1.,.98,.86),sat(light));
+    vec3 delta=origin-lesionCenter;
+    if(nearLesion(kind,delta)){
+      float along=abs(dot(delta,lesionAxis));
+      c=mix(c,vec3(1.,.72,.12),wave(along-29.,6.));
+    }
   }
   if(kind<6.5&&excitement>.5){
     bool atr=(kind>.5&&kind<2.5)||kind>4.5;
@@ -349,6 +377,11 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
     selectedBed: { value: new T.Vector3() },
     perfusionPhase: { value: new T.Vector4() },
     perfusionStrength: { value: new T.Vector4() },
+    lesionCenter: { value: new T.Vector3() },
+    lesionAxis: { value: new T.Vector3() },
+    lesionPart: { value: 0 },
+    narrowing: { value: 0 },
+    deficit: { value: 0 },
     delayedSide: { value: 0 },
     rvKTE: { value: new T.Vector3() },
     ms: { value: 0 },
@@ -454,12 +487,19 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
       Number(opts.artery === 'lcx'),
       Number(opts.artery === 'rca'),
     )
+    const lesion = clock.stenosis
+    u.narrowing.value = (lesion?.percent ?? 0) / 100
+    u.deficit.value = lesion && lesion.artery === opts.artery ? lesion.deficit : 0
+    if (lesion && lesion.percent > 0) {
+      const segment = stenosisSegments[lesion.artery]
+      u.lesionPart.value = segment.part
+      u.lesionCenter.value.fromArray(stenosisSites[lesion.artery])
+      u.lesionAxis.value.fromArray(segment.axis).normalize()
+    }
     if (opts.coronary && opts.blood) {
-      const { lad, lcx, rca } = perfusion(clock, time)
-      const phase = wrap((lad.transport + lcx.transport) / 0.88, 1)
-      const strength = Math.min(1.25, (lad.flow + lcx.flow) / 185)
-      u.perfusionPhase.value.set(phase, phase, wrap(rca.transport / 0.34, 1), phase)
-      u.perfusionStrength.value.set(strength, strength, Math.min(1.25, rca.flow / 65), strength)
+      const bands = coronaryBands(clock, time)
+      u.perfusionPhase.value.fromArray(bands.phase)
+      u.perfusionStrength.value.fromArray(bands.strength)
     } else u.perfusionStrength.value.set(0, 0, 0, 0)
     const frame = clock.sequence?.frame(ms)
     const activation = frame?.activation ?? clock.activation

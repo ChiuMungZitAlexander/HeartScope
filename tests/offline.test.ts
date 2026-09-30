@@ -1,6 +1,7 @@
 import { beforeAll, expect, test } from 'bun:test'
 import { renderPage } from '../scripts/page.ts'
 import { presets } from '../src/conduction.ts'
+import { arteries } from '../src/territories.ts'
 import { sequences } from '../src/sequence.ts'
 import model from '../heart.json'
 
@@ -65,7 +66,7 @@ test('The offline lesson selector includes every rhythm while the lab imports si
     return [...menu.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]).sort()
   }
   expect(options('example')).toEqual(
-    ['normal', ...Object.keys(presets), ...Object.keys(sequences)].sort(),
+    ['normal', ...arteries, ...Object.keys(presets), ...Object.keys(sequences)].sort(),
   )
   expect(options('labSource')).toEqual(Object.keys(presets).sort())
 })

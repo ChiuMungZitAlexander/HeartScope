@@ -84,7 +84,7 @@ export function timingTable(clock: ComparisonClock, time = 0) {
     example = clock.activation
   const rows = $('timingRows')
   rows.replaceChildren()
-  const standalone = !clock.free && clock.condition === 'normal'
+  const standalone = !clock.free && clock.condition === 'normal' && !clock.stenosis
   $('timingPeer').hidden = standalone
   if (clock.sequence) {
     const seq = clock.sequence
@@ -174,12 +174,18 @@ export function timingTable(clock: ComparisonClock, time = 0) {
   }
   setText('timingLabel', '传导过程')
   setText('timingNormal', '正常')
-  setText('timingNote', '起止时间从窦房结放电起算，单位为 ms。横线表示该路径未参与传导。')
-  setText('timingPeer', clock.free ? '实验' : '阻滞')
+  setText(
+    'timingNote',
+    '起止时间从窦房结放电起算，单位为 ms。' +
+      (clock.stenosis ? '狭窄示例保留正常传导时序。' : '横线表示该路径未参与传导。'),
+  )
+  setText('timingPeer', clock.free ? '实验' : clock.stenosis ? '狭窄' : '阻滞')
   const name = clock.free
     ? '自由实验'
     : clock.condition === 'normal'
-      ? '正常传导'
+      ? clock.stenosis
+        ? '冠脉狭窄'
+        : '正常传导'
       : presets[clock.condition].name
   setText('timingCaption', name + ' · ' + clock.bpm + ' 次/分')
   function row(label: string, a: Transit | null, b: Transit | null) {
@@ -379,6 +385,7 @@ export function lessonPanel(jump: (ms: number, lead?: number) => void) {
     $('resetInterval').disabled = duration === preset.initial
     $('resetInterval').title =
       '恢复默认 ' + preset.interval + ' ' + display(preset.initial) + ' ' + unit
+    $('resetInterval').setAttribute('aria-label', $('resetInterval').title)
     $('singleBars').hidden = !!seq
     $('sequencePlot').hidden = !seq
     $('sequencePlot').classList.toggle('arrhythmia', isArrhythmia(condition))

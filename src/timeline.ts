@@ -1,6 +1,7 @@
 import type { ComparisonClock } from './conduction.ts'
 import { phases } from './cycle.ts'
 import { curvePanel } from './curve-panel.ts'
+import { coronaryRefs } from './ischemia.ts'
 import { arteries, territories } from './territories.ts'
 import type { Artery } from './perfusion.ts'
 import { valveState } from './hemodynamics.ts'
@@ -56,6 +57,7 @@ export function concurrentPhase(clock: ComparisonClock, phase: number, frame?: S
 }
 
 interface TimelineControls {
+  changeArtery(artery: Artery): void
   seek(time: number, fromChart?: boolean): void
   seekInBeat(ms: number): void
   jump(ref: number, mechanical?: boolean): void
@@ -131,7 +133,7 @@ export function timeline(api: TimelineControls) {
     badge = $('measurement')
   let clock: ComparisonClock, normal: Signals, blocked: Signals
   let highlight: ReturnType<typeof traceHighlight>
-  const leads = () => keyLeads(clock.condition)
+  const leads = () => keyLeads(clock.condition, clock.stenosis?.artery)
   let scene: Scene = 'normal',
     mode = 'fixed',
     layout: Layout = 'grid',
@@ -247,6 +249,7 @@ export function timeline(api: TimelineControls) {
       button.setAttribute('aria-pressed', String(button.dataset.artery === next))
   }
   function selectArtery(next: Artery) {
+    if (clock.stenosis && clock.stenosis.artery !== next) return api.changeArtery(next)
     syncArtery(next)
     redraw()
   }
@@ -293,6 +296,8 @@ export function timeline(api: TimelineControls) {
   waveButtons.forEach(
     (b) =>
       (b.onclick = () => {
+        if (clock.stenosis && plotting && (b.id === 'featureKey' || b.dataset.wave === '412'))
+          toggleCurves(null)
         if (b.id !== 'featureKey') return jump(Number(b.dataset.wave))
         if (highlight.lead !== undefined) choose(highlight.lead)
         api.seekInBeat(highlight.time)
@@ -329,6 +334,7 @@ export function timeline(api: TimelineControls) {
       $('windowSize').value = remembered[layout]
     }
     clock = newClock
+    if (clock.stenosis) syncArtery(clock.stenosis.artery)
     groupOption.hidden = groupOption.disabled = !clock.sequence
     displaySpan = clock.sequence?.span ?? clock.rr
     const timing = scene === 'normal' ? clock.baseline : clock
@@ -439,7 +445,7 @@ export function timeline(api: TimelineControls) {
     const beforeP = local < timing.activation.pStart
     const bundle = hasBundleBlock(timing.condition)
     const stop = bundle ? BUNDLE_END : NORMAL_END
-    const startT = bundle ? 339 : 272
+    const startT = clock.stenosis ? coronaryRefs.tStart : bundle ? 339 : 272
     const cue = beforeP
       ? '窦房结放电后　等待心房激动'
       : ref < 104
@@ -665,7 +671,16 @@ export function timeline(api: TimelineControls) {
     }
   }
   function paint() {
-    boxes = traceBoxes(layout, w, h, selected, scene, clock.condition, clock.free)
+    boxes = traceBoxes(
+      layout,
+      w,
+      h,
+      selected,
+      scene,
+      clock.condition,
+      clock.free,
+      clock.stenosis?.artery,
+    )
     bg.clearRect(0, 0, w, h)
     const major =
       [200, 500, 1000, 2000, 5000, 10000].find((step) => (boxes[0].w * step) / span >= 36) || 10000
@@ -917,6 +932,12 @@ export function timeline(api: TimelineControls) {
     draw,
     selectedArtery,
     selectArtery,
+    showPerfusion: () => {
+      if (plotting !== 'perfusion') toggleCurves('perfusion')
+    },
+    showECG: () => {
+      if (plotting) toggleCurves(null)
+    },
     setScene,
     showKey,
     selectFeatureLead: choose,

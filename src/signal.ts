@@ -1,5 +1,6 @@
 // A single source for chart samples, numerical readouts and timing.
 import { FLUTTER_PEAK, LEADS, NORMAL_END, QRS_START, voltages } from './leads.ts'
+import { ischemicVoltages } from './ischemia.ts'
 import { wrap, type Rhythm } from './rhythm.ts'
 import { hemodynamics, leftVolumeTrace } from './hemodynamics.ts'
 import type { AVSequence, SequenceEvent, SequenceKind } from './sequence.ts'
@@ -11,6 +12,15 @@ export type LeadBox = ReturnType<typeof layoutBoxes>[number]
 export const order = [0, 3, 6, 9, 1, 4, 7, 10, 2, 5, 8, 11]
 export { wrap }
 
+export function voltageAt(clock: Rhythm, ms: number) {
+  const { sequence, stenosis } = clock
+  if (sequence) return sequence.voltages(ms)
+  const t = clock.toRef(ms)
+  return stenosis?.deficit && clock.condition === 'normal'
+    ? ischemicVoltages(t, stenosis)
+    : voltages(t, clock.condition)
+}
+
 export function signals(clock: Rhythm) {
   const { sequence } = clock
   // Atrial cycle, visible group and repeat period can all be different.
@@ -18,8 +28,6 @@ export function signals(clock: Rhythm) {
   const rr = sequence?.period ?? clock.rr
   const count = Math.ceil(rr)
   const step = rr / count
-  const voltageAt = (ms: number) =>
-    sequence ? sequence.voltages(ms) : voltages(clock.toRef(ms), clock.condition)
   const channels = Array.from({ length: LEADS.length }, () => new Float64Array(count + 1))
   // Complete AV dissociation may take a minute to repeat. Populate only the
   // visible pages when the rate changes, including a wrap across period zero.
@@ -37,7 +45,7 @@ export function signals(clock: Rhythm) {
       if (ready[page]) continue
       for (let i = page * pageSize; i < end; i++) {
         const ms = (i * rr) / count
-        const v = voltageAt(ms)
+        const v = voltageAt(clock, ms)
         for (let j = 0; j < LEADS.length; j++) channels[j][i] = v[j]
       }
       if (page === 0) for (const row of channels) row[count] = row[0]
@@ -56,7 +64,7 @@ export function signals(clock: Rhythm) {
     if (lead === 12) return hemodynamics(clock, time).lv.volume
     if (instant !== time) {
       instant = time
-      vector = voltageAt(wrap(time, rr))
+      vector = voltageAt(clock, wrap(time, rr))
     }
     return vector[lead]
   }

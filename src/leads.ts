@@ -153,7 +153,7 @@ function bell(t: number, center: number, rising: number, falling = rising) {
 }
 
 // Taper to baseline with a continuous first derivative at the limits.
-function ramp(x: number) {
+export function ramp(x: number) {
   const k = Math.min(1, Math.max(0, x))
   return k * k * (3 - 2 * k)
 }
@@ -223,7 +223,7 @@ function independent(t: number, i: number, condition: Condition) {
 }
 
 // Derive the four dependent leads before addition or display scaling.
-function limbLeads(I: number, II: number) {
+export function limbLeads(I: number, II: number) {
   return [I, II, II - I, -(I + II) / 2, I - II / 2, II - I / 2]
 }
 

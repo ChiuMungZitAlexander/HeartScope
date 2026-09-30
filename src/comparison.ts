@@ -1,6 +1,8 @@
 // The two cases use exactly the same scale. In a compact 12-lead view draw
 // both signals on each axis, in a detail view give each signal its own row.
 import { layoutBoxes, type GridLayout } from './signal.ts'
+import { coronaryRefs, ischemiaLeads } from './ischemia.ts'
+import type { Artery } from './perfusion.ts'
 import type { ComparisonClock, Condition, GuidedClock, Example } from './conduction.ts'
 import { isArrhythmia, isPremature, isSinusRate, type SequenceClock } from './sequence.ts'
 import type { BeatState } from './cycle.ts'
@@ -36,13 +38,15 @@ const rhythmNames = {
 }
 export function peerName(clock: ComparisonClock) {
   if (clock.free) return '实验'
+  if (clock.stenosis) return '狭窄'
   const id = clock.condition
   if (id === 'normal') return '正常'
   return isSinusRate(id) || isPremature(id) || isArrhythmia(id) ? rhythmNames[id] : '阻滞'
 }
 export const hasBundleBlock = (condition: Condition) => condition === 'rbbb' || condition === 'lbbb'
 export const incomplete = (condition: Condition) => condition === 'irbbb' || condition === 'ilbbb'
-export function keyLeads(condition: Condition) {
+export function keyLeads(condition: Condition, artery?: Artery): readonly number[] {
+  if (artery) return ischemiaLeads[artery]
   if (hasBundleBlock(condition) || incomplete(condition)) return bundleLeads
   if (condition === 'af') return [1, 6, 0] // II, V1, I
   if (condition === 'afl') return [1, 2, 5] // II, III, aVF
@@ -57,8 +61,9 @@ export function traceBoxes(
   scene: Scene,
   condition: Condition,
   free = false,
+  artery?: Artery,
 ) {
-  const leads = keyLeads(condition)
+  const leads = keyLeads(condition, artery)
   const both = scene === 'compare'
   const stacked = both && (layout === 'single' || layout === 'key')
   const rows = stacked ? 2 : 1
@@ -212,6 +217,17 @@ export function lesson(clock: GuidedClock) {
 // The shaded interval and jump target always refer to the current beat.
 // Experimental QRS boundaries come directly from the activated network.
 export function traceHighlight(clock: ComparisonClock) {
+  if (clock.stenosis) {
+    return {
+      start: clock.activation.qrsEnd,
+      end: clock.fromRef(coronaryRefs.tStart),
+      time: clock.fromRef(coronaryRefs.st),
+      legend: 'ST 段观察区',
+      button: 'ST',
+      title: '定位示例导联的 ST 段',
+      lead: ischemiaLeads[clock.stenosis.artery][0],
+    }
+  }
   if (clock.free || clock.condition === 'normal') {
     const { qrsStart: start, qrsEnd: end } = clock.activation
     return {

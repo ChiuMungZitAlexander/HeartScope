@@ -21,6 +21,7 @@ import type { Coordinates, LayerOptions, Project } from './anatomy.ts'
 import type { Rhythm } from './rhythm.ts'
 import type { Artery } from './perfusion.ts'
 import { arteries, territories } from './territories.ts'
+import { stenosisSites } from './stenosis-render.ts'
 import type { Transit } from './network.ts'
 
 export interface ViewState {
@@ -432,6 +433,20 @@ export function annotate(
     }
     clicks.length = 0
     g.clearRect(0, 0, w, h)
+    if (opts.coronary && clock.stenosis?.percent) {
+      const [x, y] = project(stenosisSites[clock.stenosis.artery])
+      const r = bound(Math.min(w, h) * view.zoom * 0.029, 7, 26)
+      g.save()
+      g.beginPath()
+      g.arc(x, y, r, 0, 2 * Math.PI)
+      g.strokeStyle = '#291807ce'
+      g.lineWidth = 4
+      g.stroke()
+      g.strokeStyle = '#ffcf78'
+      g.lineWidth = 1.8
+      g.stroke()
+      g.restore()
+    }
     if (!opts.labels || (paired ? w < 290 || h < 85 : h < 205)) return
     // The nearest escape impulse and valve events may change mid-P cycle.
     if (clock !== lastClock || clock.sequence) {

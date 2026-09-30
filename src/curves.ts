@@ -69,7 +69,12 @@ export function curveModel(clock: ComparisonClock, scene: Scene, subject: Subjec
     // Show the zero baseline on flow and chamber pressure traces.
     const includeZero = coronary ? channel === 'quantity' : channel === 'pressure'
     const low = includeZero ? 0 : Math.min(...series.map((s) => s[channel].min))
-    const high = Math.max(...series.map((s) => s[channel].max))
+    // Hold the flow scale steady as the lumen closes, even in a single
+    // affected pane where every sample can become zero.
+    const high =
+      coronary && channel === 'quantity' && clock.stenosis && scene === 'blocked'
+        ? seriesFor(clock.baseline, subject, false).quantity.max
+        : Math.max(...series.map((s) => s[channel].max))
     const step = [1, 2, 5, 10, 20, 50].find((v) => (high - low) / v <= 7) ?? 100
     return { min: Math.floor(low / step) * step, max: Math.ceil(high / step) * step }
   }

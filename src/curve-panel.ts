@@ -141,6 +141,7 @@ export function curvePanel() {
   const selector = $('chamber')
   let chamber: Chamber
   let artery: Artery | null = null
+  let showingLoss = false
   let model: ReturnType<typeof curveModel>
   let view: ReturnType<typeof axes>
   let lead: number
@@ -174,6 +175,14 @@ export function curvePanel() {
     setText('pumpPeer', peerName(clock))
     if (artery) {
       const { abbr, region } = territories[artery]
+      showingLoss = !!clock.stenosis && scene !== 'normal'
+      setText('gradientLabel', showingLoss ? '远端压差' : '灌注压差')
+      $('gradientRow').title = showingLoss
+        ? '主动脉压减去狭窄压降和有效背压'
+        : '主动脉压减去所选分支的有效背压'
+      setText('lossLabel', showingLoss ? '狭窄压降' : '三支合计')
+      setText('lossUnit', showingLoss ? 'mmHg' : 'mL/min')
+      $('lossRow').title = showingLoss ? '血流通过狭窄段时的压力损失' : '三支冠脉当前的流量之和'
       setText('layoutText', abbr + ' · ' + region)
       setText('tip', '拖动定位　↑ ↓ 切换冠脉')
     } else {
@@ -240,8 +249,8 @@ export function curvePanel() {
       if (view.ecg) marker(ordinate(view.ecg, voltage, series[i].read(lead, time)))
       if (artery) {
         const p = perfusion(s.clock, time)
-        const { backPressure, gradient, flow, mean } = p[artery]
-        const extra = p.lad.flow + p.lcx.flow + p.rca.flow
+        const { backPressure, gradient, pressureDrop, flow, mean } = p[artery]
+        const extra = showingLoss ? pressureDrop : p.lad.flow + p.lcx.flow + p.rca.flow
         const values = [p.aorta, backPressure, gradient, extra, flow, mean].map(write)
         readings.push(
           `${side}，${territories[artery].name}，主动脉压 ${values[0]} mmHg，灌注压差 ${values[2]} mmHg，流量 ${values[4]} mL/min，平均 ${values[5]} mL/min`,

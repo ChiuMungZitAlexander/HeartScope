@@ -6,6 +6,17 @@ import { wrap, type Rhythm } from './rhythm.ts'
 // Fixed resistances in mmHg·min/mL give about 250 mL/min total at 75 bpm.
 export const resistance = { lad: 0.65, lcx: 0.96, rca: 1.2 } as const
 export type Artery = keyof typeof resistance
+export interface Stenosis {
+  readonly artery: Artery
+  /** Diameter reduction, from 0 to 100 percent. */
+  readonly percent: number
+  /** Reference flow, restricted flow and teaching demand in mL/min. */
+  readonly referenceMean: number
+  readonly mean: number
+  readonly demand: number
+  /** Fraction of modeled demand not met by mean forward flow, 0 to 1. */
+  readonly deficit: number
+}
 
 function pressures(clock: Rhythm, ms: number) {
   const { sa, ra, lv, rv } = hemodynamics(clock, ms)
@@ -21,6 +32,20 @@ function forward(gradient: number, id: Artery) {
 }
 
 const arteries = ['lad', 'lcx', 'rca'] as const
+
+// Steady viscous and separation losses, adapted from the area ratios in
+// https://pmc.ncbi.nlm.nih.gov/articles/PMC6379830/ (14). With G = R * flow
+// in mmHg and a the remaining area fraction, the upstream head is
+// G + .002 (a⁻² - 1) G + .000025 (a⁻¹ - 1)² G². The coefficients are
+// illustrative. Multiply by a² before solving so full occlusion is finite.
+function distal(head: number, percent: number) {
+  if (percent === 0 || head <= 0) return head
+  const a = (1 - percent / 100) ** 2
+  const linear = a * a + 0.002 * (1 - a * a)
+  const quadratic = 0.000025 * (1 - a) ** 2
+  const scaled = head * a * a
+  return (2 * scaled) / (linear + Math.sqrt(linear * linear + 4 * quadratic * scaled))
+}
 
 // Integrate the linear segments drawn by the chart. One full period
 // may include several visible groups and an independent escape rhythm.
@@ -54,14 +79,47 @@ function samplePeriod(clock: Rhythm) {
 }
 
 type Period = ReturnType<typeof samplePeriod>
-const cache = new WeakMap<Rhythm, Period>()
+function restrict(base: Period, id: Artery, percent: number): Period {
+  if (percent === 0) return base
+  // Only this branch has an additional loss. The aortic and ventricular
+  // drivers, and both other branch buffers, still belong to the baseline.
+  const q = base.flow[id].map((flow) => distal(flow * resistance[id], percent) / resistance[id])
+  return {
+    ...base,
+    flow: { ...base.flow, [id]: q },
+    volume: { ...base.volume, [id]: integrate(q, base.step) },
+  }
+}
+
+const cache = new WeakMap<Rhythm | Stenosis, Period>()
 function samples(clock: Rhythm) {
-  let data = cache.get(clock)
+  const lesion = clock.stenosis
+  const key = lesion ?? clock
+  let data = cache.get(key)
   if (!data) {
-    data = samplePeriod(clock)
-    cache.set(clock, data)
+    const base = samplePeriod(clock)
+    data = lesion ? restrict(base, lesion.artery, lesion.percent) : base
+    cache.set(key, data)
   }
   return data
+}
+
+// Single lesion on the current sinus baseline. Rebuild when the rate changes.
+// Demand is fixed for each baseline. It is not a clinical ischemia threshold.
+export function stenosis(base: Rhythm, artery: Artery, percent: number): Stenosis {
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100)
+    throw new RangeError('Expected a diameter reduction between 0 and 100 percent')
+  if (base.stenosis) throw new RangeError('Expected an unrestricted baseline')
+  const reference = samples(base)
+  const reduced = restrict(reference, artery, percent)
+  const { n, period } = reference
+  const referenceMean = (reference.volume[artery][n] * 60000) / period
+  const mean = (reduced.volume[artery][n] * 60000) / period
+  const demand = 0.8 * referenceMean
+  const deficit = Math.max(0, 1 - mean / demand)
+  const lesion = Object.freeze({ artery, percent, referenceMean, mean, demand, deficit })
+  cache.set(lesion, reduced)
+  return lesion
 }
 
 // Pressures in mmHg, instantaneous and full-period mean flow in mL/min.
@@ -76,12 +134,14 @@ export function perfusion(clock: Rhythm, ms: number) {
   const i = Math.floor(index)
   const f = index - i
   function branch(id: Artery) {
-    const gradient = p.aorta - p[id]
+    const head = p.aorta - p[id]
+    const gradient = clock.stenosis?.artery === id ? distal(head, clock.stenosis.percent) : head
     const q = flow[id]
     const v = volume[id]
     const partial = (f * step * (q[i] + 0.5 * f * (q[i + 1] - q[i]))) / 60000
     return {
       backPressure: p[id],
+      pressureDrop: head - gradient,
       gradient,
       flow: forward(gradient, id),
       mean: (v[n] * 60000) / period,

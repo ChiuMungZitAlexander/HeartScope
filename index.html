@@ -33,10 +33,15 @@
             阻滞
           </button>
         </nav>
-        <div id="experiment" role="group" aria-label="传导实验">
+        <div id="experiment" role="group" aria-label="疾病示例与自由实验">
           <label id="lessonChoice" class="choice">
-            <select id="example" aria-label="选择心律与传导示例">
+            <select id="example" aria-label="选择冠脉、心律与传导示例">
               <option value="normal" selected>无疾病</option>
+              <optgroup label="冠脉狭窄与心肌缺血">
+                <option value="lad">前降支狭窄</option>
+                <option value="lcx">回旋支狭窄</option>
+                <option value="rca">右冠狭窄</option>
+              </optgroup>
               <optgroup label="窦性心律">
                 <option value="tachy">窦性心动过速</option>
                 <option value="brady">窦性心动过缓</option>
@@ -148,7 +153,7 @@
         <div id="hearts">
           <section class="pane" id="standard">
             <div class="caseTitle">
-              <strong>正常传导</strong
+              <strong id="normalTitle">正常传导</strong
               ><span
                 ><span id="normalMetric">QRS</span> <b id="normalMs">85</b>
                 <span id="normalUnit">ms</span></span
@@ -215,6 +220,39 @@
         <div role="status" id="loading">正在载入三维心脏…</div>
       </main>
       <section id="lesson" aria-label="同刻对照解读">
+        <div id="coronaryLesson">
+          <div class="row supplyHeading">
+            <strong id="supplyBranch"></strong>
+            <button id="release">解除狭窄</button>
+          </div>
+          <div class="supplyState">
+            <h2 id="supplyTitle"></h2>
+            <p id="supplyRegion"></p>
+          </div>
+          <div class="supplyChart">
+            <div class="row">
+              <h3>分支平均流量</h3>
+              <span>mL/min</span>
+            </div>
+            <div class="supplyBar">
+              正常<span><i></i></span><b id="referenceMean"></b>
+            </div>
+            <div class="supplyBar">
+              狭窄<span><i id="restrictedBar"></i></span><b id="restrictedMean"></b>
+            </div>
+            <div class="row supplyGap">
+              <span>模拟需求 <b id="demand"></b></span>
+              <span>供血缺口 <b id="deficit"></b></span>
+            </div>
+          </div>
+          <div class="supplySteps">
+            <h3>定位对照</h3>
+            <button id="inspectFlow"><span>充盈期流量</span><b id="flowReading"></b></button>
+            <button id="inspectST"><span id="stLead"></span><b id="stReading"></b></button>
+            <button id="inspectT"><span id="tLead"></span><b id="tReading"></b></button>
+          </div>
+          <p id="supplyNote"></p>
+        </div>
         <div class="row lessonTime">
           <span id="timeOrigin">距 QRS 起点</span><output id="sinceQRS"></output>
         </div>
@@ -537,13 +575,15 @@
                 <td></td>
                 <td></td>
               </tr>
-              <tr title="主动脉压减去所选分支的有效背压">
-                <th scope="row">灌注压差 <small>mmHg</small></th>
+              <tr id="gradientRow" title="主动脉压减去所选分支的有效背压">
+                <th scope="row"><span id="gradientLabel">灌注压差</span> <small>mmHg</small></th>
                 <td></td>
                 <td></td>
               </tr>
-              <tr class="endpoint" title="三支冠脉当前的流量之和">
-                <th scope="row">三支合计 <small>mL/min</small></th>
+              <tr id="lossRow" class="endpoint" title="三支冠脉当前的流量之和">
+                <th scope="row">
+                  <span id="lossLabel">三支合计</span> <small id="lossUnit">mL/min</small>
+                </th>
                 <td></td>
                 <td></td>
               </tr>
@@ -650,12 +690,38 @@
         </table>
         <div id="timingNote">起止时间从窦房结放电起算，单位为 ms。横线表示该路径未参与传导。</div>
       </details>
-      <h3>比较心律与传导</h3>
+      <h3>选择疾病与同步对照</h3>
       <p>
         打开页面时只显示正常心脏。点顶部「无疾病」菜单选择示例，即可同步对照。点「正常」可暂时只看正常心脏，保留当前示例。要结束对照，在菜单中选回「无疾病」。
       </p>
       <p>
-        青色为正常对照，橙色为当前示例。两颗心脏共用时间轴和视角。点击「分步回放」可在关键时刻自动停留，拖动波形可随时接管。
+        青色为正常对照，橙色为当前示例。两颗心脏共用时间轴和视角。心律与传导示例可点击「分步回放」在关键时刻自动停留，拖动波形可随时接管。
+      </p>
+      <h3>冠脉狭窄与心肌缺血</h3>
+      <p>
+        选「前降支狭窄」进入充盈期对照。黄圈标出狭窄段，橙色滑杆调节管径缩小的百分比。初始缩小
+        80%，剩余管径为原来的
+        20%。点分支按钮或冠脉标注可切换到另一支，狭窄程度保持不变。每次只模拟一处狭窄。
+      </p>
+      <p>
+        狭窄段引起额外压降，远端压差等于主动脉压减去有效背压和狭窄压降。点「充盈期流量」观察这一时刻的流量。图中白线标出模拟需求，设为同心率正常侧该分支整拍平均流量的
+        80%。供血缺口表示需求中未被整拍平均流量满足的比例。心室壁上的斜纹随缺口增大而加深。
+      </p>
+      <p>
+        点「V4 · ST 段」和「V4 · T 波」分别比较两侧电位。把狭窄调到
+        50%，观察流量下降但仍满足需求时的波形。点「解除狭窄」将管径恢复正常，点「恢复示例」回到
+        80%。
+      </p>
+      <p>
+        本例只演示一种可能的 ST 段压低和 T 波变化，导联与电压均为教学设定。100%
+        表示该支前向血流停止。模型未纳入自身调节、侧支供血或心肌梗死过程，不能用于临床诊断。参阅<a
+          href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6379830/"
+          target="_blank"
+          rel="noopener"
+          >狭窄压降模型</a
+        >和<a href="https://pubmed.ncbi.nlm.nih.gov/15586190/" target="_blank" rel="noopener"
+          >ST 段压低的定位局限</a
+        >。
       </p>
       <h3>房颤、房扑与室速</h3>
       <p>
@@ -700,7 +766,7 @@
       </p>
       <h3>自由实验</h3>
       <p>
-        自由实验按单拍调参。首次进入会复制当前单拍示例。若选了「无疾病」或多拍示例，则从正常传导开始。选择束支延迟或阻断，再逐项调节节点停留、路径速度和起始延迟。下拉菜单会列出已调的参数。灰色项目本拍不参与传导，恢复通路后会沿用之前的设置。点击实验心脏上的房室结或束支标注可直接选中参数，点击阻滞点可查看游离壁传播。
+        自由实验按单拍调参。首次进入会复制当前单拍传导阻滞示例。若选了「无疾病」、冠脉狭窄或多拍示例，则从正常传导开始。选择束支延迟或阻断，再逐项调节节点停留、路径速度和起始延迟。下拉菜单会列出已调的参数。灰色项目本拍不参与传导，恢复通路后会沿用之前的设置。点击实验心脏上的房室结或束支标注可直接选中参数，点击阻滞点可查看游离壁传播。
       </p>
       <p>
         试试「全部复位」后选择左束支阻滞。把房室结停留设为 128 ms，再将阻滞侧游离壁的起始延迟设为 10
@@ -807,7 +873,7 @@
         156 mL/min。分支均值按完整节律计算。跨瓣流量使用 mL/s，比较时请注意单位。
       </p>
       <p>
-        「冠状动脉」控制血管显示，「稀疏血流」控制亮带与跨瓣粒子，「心肌壁」控制供血区底色。颜色表示右优势型供血区示意，真实边界因人而异。本模型使用固定阻力，未模拟狭窄或缺血。可参阅<a
+        「冠状动脉」控制血管和狭窄标记，「稀疏血流」控制亮带与跨瓣粒子，「心肌壁」控制供血区底色和斜纹。颜色表示右优势型供血区示意，真实边界因人而异。可参阅<a
           href="https://www.ncbi.nlm.nih.gov/sites/books/NBK470256/"
           target="_blank"
           rel="noopener"

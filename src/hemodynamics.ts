@@ -197,6 +197,9 @@ function solve(clock: Rhythm) {
 const cache = new WeakMap<Rhythm, ReturnType<typeof solve>>()
 
 function circulation(clock: Rhythm) {
+  // The coronary lesson has no feedback into systemic pressures or volumes.
+  // Reuse its settled beat when the user drags the diameter slider.
+  if (clock.stenosis && clock.baseline) clock = clock.baseline
   let result = cache.get(clock)
   if (!result) {
     result = solve(clock)

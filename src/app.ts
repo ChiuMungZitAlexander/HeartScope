@@ -17,6 +17,10 @@ import {
   type SequenceKind,
 } from './sequence.ts'
 import { lessonPanel, timingTable } from './lesson.ts'
+import { configureCoronary, stenosisClock, initialNarrowing } from './coronary-lesson.ts'
+import { coronaryRefs, ischemiaLeads } from './ischemia.ts'
+import type { Artery } from './perfusion.ts'
+import { territories } from './territories.ts'
 import { hemodynamicsPanel } from './hemodynamics-panel.ts'
 import { lesson, peerName, replayAt, REPLAY_SPEED } from './comparison.ts'
 import { rhythm, type Rhythm } from './rhythm.ts'
@@ -72,13 +76,16 @@ type LessonId = keyof typeof examples
 const intervals = Object.fromEntries(
   Object.entries(examples).map(([id, p]) => [id, p.initial]),
 ) as Record<LessonId, number>
-type Selection = LessonId | 'normal'
+type Selection = LessonId | 'normal' | Artery
 let example: Selection = 'normal'
+let narrowing = initialNarrowing
+const isArtery = (id: string): id is Artery => Object.hasOwn(territories, id)
 const isMulti = (id: LessonId): id is SequenceKind => Object.hasOwn(sequences, id)
 function guided(base: Rhythm, id: LessonId): GuidedClock {
   return isMulti(id) ? sequenceClock(base, id, intervals[id]) : conduction(base, id, intervals[id])
 }
 function teachingClock(base: Rhythm) {
+  if (isArtery(example)) return stenosisClock(base, example, narrowing)
   return example === 'normal' ? normalClock(base) : guided(base, example)
 }
 let clock: ComparisonClock = teachingClock(rhythm())
@@ -128,6 +135,8 @@ function displayRate() {
   const multi = !!clock.sequence
   const sinus = isSinusRate(clock.condition)
   const premature = isPremature(clock.condition)
+  $('app').classList.toggle('stenosis', !!clock.stenosis)
+  setText('normalTitle', clock.stenosis ? '正常供血' : '正常传导')
   $('app').classList.toggle('multi', multi)
   $('app').classList.toggle('premature', premature)
   $('bandKey').classList.toggle(
@@ -151,7 +160,7 @@ function displayRate() {
   $('bpm').setAttribute('aria-label', rateName + '，单位为次/分')
   $('timeReadout').title = multi ? '当前组内时间和每组时长' : '当前心搏内时间和每拍时长'
   for (const id of ['normalUnit', 'exampleUnit'])
-    setText(id, multi && !sinus && !premature ? 'bpm' : 'ms')
+    setText(id, clock.stenosis ? '%' : multi && !sinus && !premature ? 'bpm' : 'ms')
   $('rateValue').textContent = String(bpm)
   $('bpm').value = String(bpm)
   $('bpm').style.setProperty('--fill', ((bpm - 60) / 40) * 100 + '%')
@@ -197,6 +206,7 @@ const panes: Pane[] = [
   },
 ]
 const trace = timeline({
+  changeArtery: (id) => selectExample(id, true),
   seek,
   seekInBeat: (ms) => (clock.sequence ? seek(ms) : seekInBeat(ms)),
   jump,
@@ -255,7 +265,8 @@ function frame(now: number) {
   const s = clock.baseline.state(ms)
   const delayed = scene === 'normal' ? null : clock.state(t)
   if (!$('app').classList.contains('focused')) {
-    opts.artery = trace.selectedArtery()
+    const lesion = scene !== 'normal' ? clock.stenosis?.artery : null
+    opts.artery = lesion ?? trace.selectedArtery()
     if (opts.artery)
       setText(
         'perfusionHint',
@@ -265,9 +276,13 @@ function frame(now: number) {
             ? '显示心肌壁并提高不透明度以查看供血区'
             : !opts.blood
               ? '打开「稀疏血流」图层查看流动亮带'
-              : !opts.labels
-                ? '点击下方分支按钮切换供血区'
-                : '点击冠脉标注切换供血区　拖动旋转',
+              : clock.stenosis && scene !== 'normal'
+                ? opts.labels
+                  ? '点击冠脉标注切换狭窄分支　拖动旋转'
+                  : '用疾病菜单切换狭窄分支'
+                : !opts.labels
+                  ? '点击下方分支按钮切换供血区'
+                  : '点击冠脉标注切换供血区　拖动旋转',
       )
     for (const pane of panes) {
       if (!pane.model || pane.lost || !pane.canvas.clientWidth) continue
@@ -384,14 +399,15 @@ function resize() {
   invalidate()
 }
 function configureLesson() {
-  if (isGuided(clock)) panelLesson.configure(clock)
+  if (clock.stenosis) configureCoronary(clock)
+  else if (isGuided(clock)) panelLesson.configure(clock)
   $('tuning').hidden = scene === 'normal' || !!clock.free
 }
 function setScene(next: Scene) {
   if (tour !== null) play(false)
   // A normal-only view can retain a selected lesson for a quick comparison.
   // Clearing the selection removes the second clock and the mode switch.
-  const standalone = !clock.free && clock.condition === 'normal'
+  const standalone = !clock.free && clock.condition === 'normal' && !clock.stenosis
   scene = standalone ? 'normal' : next
   $('scenes').hidden = standalone
   $('app').dataset.scene = scene
@@ -418,7 +434,13 @@ $('freeMode').onclick = () => {
   $('lessonChoice').hidden = $('lesson').hidden = free
   displayRate()
   setScene(scene === 'normal' ? 'compare' : scene)
-  if (!clock.free && example === 'normal') {
+  if (previous.stenosis) {
+    trace.showECG()
+    trace.showKey(1)
+  } else if (clock.stenosis) {
+    trace.showKey(ischemiaLeads[clock.stenosis.artery][0])
+    trace.showPerfusion()
+  } else if (!clock.free && example === 'normal') {
     trace.showKey(1)
   } else if (clock.sequence) {
     trace.showKey(1)
@@ -428,11 +450,29 @@ $('freeMode').onclick = () => {
 }
 $('example').onchange = () => {
   const next = $('example').value
-  if (next !== 'normal' && !Object.hasOwn(examples, next)) return
+  if (next !== 'normal' && !isArtery(next) && !Object.hasOwn(examples, next)) return
+  selectExample(next as Selection)
+}
+function selectExample(next: Selection, fromArteryControl = false) {
   const previousMulti = !!clock.sequence
-  example = next as Selection
+  const previousLesion = clock.stenosis
+  if (isArtery(next) && !previousLesion) narrowing = initialNarrowing
+  example = next
   clock = teachingClock(clock.baseline)
   displayRate()
+  if (clock.stenosis) {
+    const lead = ischemiaLeads[clock.stenosis.artery][0]
+    if (previousLesion) {
+      setScene(scene === 'normal' && !fromArteryControl ? 'compare' : scene)
+      trace.selectFeatureLead(lead)
+      return
+    }
+    setScene('compare')
+    trace.showKey(lead)
+    trace.showPerfusion()
+    return jump(coronaryRefs.filling)
+  }
+  if (previousLesion) trace.showECG()
   setScene(scene === 'normal' ? 'compare' : scene)
   if (clock.condition === 'normal') {
     trace.showKey(1)
@@ -445,6 +485,13 @@ $('example').onchange = () => {
 }
 function adjustInterval(value: number) {
   if (tour !== null) play(false)
+  if (clock.stenosis) {
+    narrowing = value
+    clock = stenosisClock(clock.baseline, clock.stenosis.artery, value)
+    configureLesson()
+    invalidate()
+    return
+  }
   if (!isGuided(clock)) return
   const { condition, baseline } = clock
   intervals[condition] = value
@@ -454,8 +501,25 @@ function adjustInterval(value: number) {
 }
 $('interval').oninput = () => adjustInterval($('interval').valueAsNumber)
 $('resetInterval').onclick = () => {
-  if (isGuided(clock)) adjustInterval(examples[clock.condition].initial)
+  if (clock.stenosis) adjustInterval(initialNarrowing)
+  else if (isGuided(clock)) adjustInterval(examples[clock.condition].initial)
 }
+function releaseStenosis() {
+  adjustInterval(narrowing ? 0 : initialNarrowing)
+}
+$('release').onclick = releaseStenosis
+$('inspectFlow').onclick = () => {
+  trace.showPerfusion()
+  jump(coronaryRefs.filling)
+}
+function inspectVoltage(ref: number) {
+  if (!clock.stenosis) return
+  trace.showECG()
+  trace.showKey(ischemiaLeads[clock.stenosis.artery][0])
+  jump(ref)
+}
+$('inspectST').onclick = () => inspectVoltage(coronaryRefs.st)
+$('inspectT').onclick = () => inspectVoltage(coronaryRefs.t)
 function replayLabel(active: boolean) {
   $('replay').setAttribute('aria-pressed', String(active))
   $('replayText').textContent = active ? '停止回放' : '分步回放'
