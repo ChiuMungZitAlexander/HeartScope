@@ -1,0 +1,177 @@
+/* Both tables share the playback row, including in the expanded ECG view. */
+#app:has(> #hemodynamics:not([hidden])) {
+  --readouts: 70px;
+  --deck: clamp(190px, calc(33dvh - 40px), 340px);
+  height: max(100dvh, calc(610px + var(--readouts)));
+  overflow-y: auto;
+}
+#hemodynamics {
+  grid-area: transport;
+  height: var(--readouts);
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: center;
+  background: #0a192a;
+}
+#app[data-scene='normal'] #hemodynamics table:last-child,
+#app[data-scene='blocked'] #hemodynamics table:first-child {
+  display: none;
+}
+#hemodynamics table {
+  --ink: var(--mint);
+  width: 100%;
+  max-width: 820px;
+  padding: 5px var(--pad);
+  table-layout: fixed;
+  border-spacing: 0;
+  font-size: 14px;
+  line-height: 1.25;
+}
+#hemodynamics table:last-child {
+  --ink: var(--amber);
+}
+#app[data-scene='compare'] #hemodynamics table:last-child {
+  border-left: 1px solid var(--line);
+}
+#hemodynamics th,
+#hemodynamics td {
+  text-align: right;
+  padding: 0;
+  font-weight: 550;
+  white-space: nowrap;
+}
+#hemodynamics th {
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--muted);
+}
+#hemodynamics th:first-child {
+  width: 86px;
+  text-align: left;
+}
+#hemodynamics strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+#hemodynamics small {
+  font-size: 11px;
+  color: var(--dim);
+}
+@media (min-width: 931px) and (min-height: 661px) {
+  #app:has(> #hemodynamics:not([hidden])) #lesson {
+    --space: clamp(5px, calc(5dvh - 39px), 20px);
+    --step: clamp(27px, calc(4.65dvh - 7px), 49px);
+    --barH: clamp(21px, calc(3.1dvh - 4px), 35px);
+  }
+}
+@media (max-width: 1360px) {
+  #layouts button svg {
+    display: none;
+  }
+}
+@media (max-width: 1240px) {
+  #ribbon .leadTitle {
+    display: none;
+  }
+}
+@media (min-width: 776px) and (max-width: 860px) {
+  #layouts button {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+}
+@media (min-width: 776px) and (max-width: 1030px) {
+  #app[data-layout='list']:not(.focused) #trace {
+    grid-template-rows: 78px minmax(0, 1fr) 29px;
+  }
+  #app[data-layout='list']:not(.focused) #ribbon {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 3px;
+    align-content: center;
+  }
+  #app[data-layout='list']:not(.focused) #layouts {
+    width: max-content;
+  }
+  #app[data-layout='list']:not(.focused) #chartOptions {
+    grid-column: 1/-1;
+    margin-left: 0;
+    justify-content: space-between;
+  }
+}
+@media (max-width: 930px) {
+  #app.free[data-scene='compare'][data-layout='list'] #hearts {
+    flex-direction: row;
+  }
+  #app.free[data-layout='list']:not(.focused):has(> #hemodynamics:not([hidden])) {
+    grid-template-rows: var(--bar) minmax(190px, 1fr) auto clamp(280px, 34dvh, 415px) var(
+        --controls
+      );
+  }
+}
+@media (max-width: 775px) {
+  #app #chartOptions #hemoToggle span {
+    display: inline;
+  }
+  #chartOptions #hemoToggle {
+    font-size: 12px;
+    padding-inline: 5px;
+  }
+  #app[data-layout='list']:not(.focused):not(.free):has(> #hemodynamics:not([hidden])) {
+    grid-template-rows: var(--bar) minmax(190px, 1fr) clamp(305px, 38dvh, 415px) var(--controls);
+  }
+}
+@media (max-width: 640px) {
+  #app[data-scene='compare']:has(> #hemodynamics:not([hidden])) {
+    --readouts: 112px;
+  }
+  #hemodynamics {
+    flex-direction: column;
+  }
+  #hemodynamics table {
+    height: 100%;
+    padding-block: 2px;
+    font-size: 13px;
+  }
+  #app[data-scene='compare'] #hemodynamics table:last-child {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+@media (max-width: 600px) {
+  #app[data-scene='compare']:not(.free):not([data-layout='list']):has(
+      > #hemodynamics:not([hidden])
+    ) {
+    --deck: clamp(190px, calc(40dvh - 136px), 270px);
+  }
+}
+@media (max-width: 416px) {
+  #chartOptions button#measure span,
+  #chartOptions #hemoToggle svg {
+    display: none;
+  }
+  #chartOptions {
+    gap: 2px;
+  }
+  #chartOptions .choice select {
+    padding-inline: 6px 20px;
+  }
+  #chartOptions .choice:after {
+    right: 8px;
+  }
+}
+@media (max-width: 365px) {
+  #layouts button {
+    font-size: 11px;
+    padding-inline: 3px;
+  }
+  #lead {
+    min-width: 48px;
+    padding-left: 4px;
+    padding-right: 19px;
+  }
+  #app #voltage {
+    font-size: 11px;
+    min-width: 56px;
+  }
+}

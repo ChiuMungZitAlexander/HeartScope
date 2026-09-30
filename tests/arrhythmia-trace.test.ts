@@ -1,3 +1,4 @@
+import { hemodynamics } from '../src/hemodynamics.ts'
 import { test } from 'bun:test'
 import assert from 'node:assert/strict'
 import { traceHighlight } from '../src/comparison.ts'
@@ -161,7 +162,7 @@ test('Compact scrolling labels fit each row, and samples agree across negative a
     for (let i = Math.ceil(start / data.step); i * data.step < start + span; i += 37) {
       const time = i * data.step
       const index = ((i % data.count) + data.count) % data.count
-      const values = [...sequence.voltages(time), clock.state(time).V]
+      const values = [...sequence.voltages(time), hemodynamics(clock, time).lv.volume]
       for (const [lead, value] of values.entries()) {
         near(rows[lead][index], value)
         near(data.read(lead, time + sequence.period), value)

@@ -74,13 +74,19 @@ test('Normal and RBBB clocks keep 85 and 140 ms QRS durations at all rates', () 
   }
 })
 
-test('Waveform cache and cursor agree across beats without shifting left ventricular volume', () => {
+test('Waveform cache and cursor agree across beats during left ventricular contraction, ejection and relaxation', () => {
   for (let bpm = 60; bpm <= 100; bpm++) {
     const clock = rhythm(bpm),
       standard = signals(clock),
       altered = signals(conduction(clock, 'rbbb'))
     assert.equal(standard.rr, altered.rr)
-    assert.deepEqual(standard.channels[12], altered.channels[12])
+    // Right-sided timing can change preload through the closed circuit.
+    // Check intervals inside the pressure-driven isovolumic phases.
+    for (const data of [standard, altered]) {
+      near(data.read(12, clock.fromRef(200)), data.read(12, clock.fromRef(215)))
+      assert.ok(data.read(12, clock.fromRef(265)) < data.read(12, clock.fromRef(215)))
+      near(data.read(12, clock.fromRef(490)), data.read(12, clock.fromRef(527)))
+    }
     for (let i = 0; i <= altered.count; i += 11) {
       const t = (i * clock.rr) / altered.count
       blocked(clock.toRef(t)).forEach((v, j) => near(altered.channels[j][i], v, 1e-10))

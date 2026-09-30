@@ -1,4 +1,5 @@
 import { test } from 'bun:test'
+import { hemodynamics } from '../src/hemodynamics.ts'
 import assert from 'node:assert/strict'
 import { conduction, presets } from '../src/conduction.ts'
 import { rhythm } from '../src/rhythm.ts'
@@ -45,7 +46,7 @@ for (const condition of ['rbbb', 'lbbb', 'avb'] as const) {
           for (const n of [-1, 0, 2]) {
             const ms = c.fromRef(ref) + n * c.rr
             voltages(ref, condition).forEach((v, lead) => near(data.read(lead, ms), v))
-            near(data.read(12, ms), c.state(ms).V)
+            near(data.read(12, ms), hemodynamics(c, ms).lv.volume)
           }
         }
         for (let i = 0; i <= data.count; i += 3) {

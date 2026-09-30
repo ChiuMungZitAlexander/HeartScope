@@ -1,4 +1,5 @@
 import { test } from 'bun:test'
+import { hemodynamics } from '../src/hemodynamics.ts'
 import assert from 'node:assert/strict'
 import { phases } from '../src/cycle.ts'
 import { voltages } from '../src/leads.ts'
@@ -86,7 +87,7 @@ test('The example clock drives all leads, phase jumps and conserved stroke volum
       const time = seq.jump(-1, ref)
       near(time, other.sequence.jump(-1, ref))
       for (const [lead, expected] of voltages(ref).entries()) near(data.read(lead, time), expected)
-      near(data.read(12, time), state(time).V)
+      near(data.read(12, time), hemodynamics(clock, time).lv.volume)
     }
     for (const [index, [boundary, , , jump]] of phases.entries()) {
       for (const ref of [boundary, jump]) {

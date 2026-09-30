@@ -10,6 +10,7 @@ import {
   type SequenceKind,
 } from './sequence.ts'
 import { lessonPanel, timingTable } from './lesson.ts'
+import { hemodynamicsPanel } from './hemodynamics-panel.ts'
 import { lesson, peerName, replayAt, REPLAY_SPEED } from './comparison.ts'
 import { rhythm, type Rhythm } from './rhythm.ts'
 import { wrap } from './signal.ts'
@@ -81,6 +82,7 @@ let refresh = true,
 let scene: Scene = 'compare',
   tour: number | null = null
 const opts = setupLayers(invalidate)
+const drawHemodynamics = hemodynamicsPanel(invalidate)
 function setBPM(value: number) {
   if (tour !== null) play(false)
   const bpm = Math.min(100, Math.max(60, Math.round(value)))
@@ -259,6 +261,7 @@ function frame(now: number) {
     updateValve('pulmonary', right.sl)
     if (scene === 'compare' && !clock.free) panelLesson.draw(clock, clock.sequence ? t : ms)
   }
+  drawHemodynamics(clock, t, scene)
   trace.draw(delayed ?? s, t, clock, playing)
   if (playing) invalidate(false)
 }
@@ -441,7 +444,7 @@ $('replay').onclick = () => {
   tour = 0
   replayLabel(true)
 }
-for (const control of document.querySelectorAll('#ribbon button,#ribbon select')) {
+for (const control of document.querySelectorAll('#ribbon button:not(#hemoToggle),#ribbon select')) {
   control.addEventListener(
     control.tagName === 'SELECT' ? 'change' : 'click',
     () => {

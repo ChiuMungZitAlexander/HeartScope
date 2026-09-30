@@ -486,29 +486,32 @@ export function timeline(api: TimelineControls) {
         bg.fillText((v > 0 ? '+' : '') + v + ' mV', x - 7, voltageY(box, v) + 3)
     } else bg.fillText(LEADS[lead], x0 + (x - x0) * 0.5, mid + fs * 0.26)
   }
+  // Shared display scale for both hearts. The cache and cursor retain mL.
+  function volumeY(box: TraceBox, ml: number) {
+    return box.y + box.h * (0.82 - 0.61 * ((ml - 30) / 140))
+  }
   function wave(box: TraceBox, channel: number) {
     const volume = channel === 12,
       active = box.lead === selected,
       data = series(box)
-    const { x, w: bw, h: bh, y, end } = box
+    const { x, w: bw, h: bh, end } = box
     bg.lineWidth = volume ? 1.35 : layout === 'single' ? 2.1 : bh < 42 ? 1.28 : active ? 1.95 : 1.6
     bg.strokeStyle = volume ? '#89b4ff' : box.blocked ? '#ffb370' : active ? '#83ffe1' : '#66d8cb'
     bg.lineJoin = bg.lineCap = 'round'
     if (volume) bg.setLineDash([5, 3])
     if (box.overlay) bg.setLineDash([5, 2.4])
     bg.beginPath()
-    const baseline = volume ? y + bh * 0.82 : box.mid
-    const gain = volume ? bh * 0.61 : bh * 0.335
+    const ordinate = (value: number) => (volume ? volumeY(box, value) : voltageY(box, value))
     const { step } = data
     // Plot every sample including local extrema, even when several fall in one pixel.
-    bg.moveTo(x, baseline - gain * data.read(channel, start))
-    const a = data.cache(start, span)[channel],
+    bg.moveTo(x, ordinate(data.read(channel, start)))
+    const a = data.cache(start, span, volume)[channel],
       frac = wrap(start, data.rr) / step
     let n = Math.floor(frac) + 1
     const stop = span / step + frac,
       factor = (bw * step) / span
-    for (; n < stop; n++) bg.lineTo(x + (n - frac) * factor, baseline - gain * a[n % data.count])
-    bg.lineTo(end, baseline - gain * data.read(channel, start + span))
+    for (; n < stop; n++) bg.lineTo(x + (n - frac) * factor, ordinate(a[n % data.count]))
+    bg.lineTo(end, ordinate(data.read(channel, start + span)))
     bg.stroke()
     if (volume || box.overlay) bg.setLineDash([])
   }
@@ -689,8 +692,7 @@ export function timeline(api: TimelineControls) {
     if (active) dot(g, x, y, 8, ink(box) + '37')
     dot(g, x, y, r + 1, '#0e2332')
     dot(g, x, y, r, active ? '#f0ffff' : ink(box))
-    if (vol && active && !box.overlay)
-      dot(g, x, box.y + box.h * (0.82 - 0.61 * data.read(12, time)), 3, '#8fbaff')
+    if (vol && active && !box.overlay) dot(g, x, volumeY(box, data.read(12, time)), 3, '#8fbaff')
     if (caliper && caliper.lead === box.lead) {
       const { a, b } = caliper
       const u = xAt(box, a),

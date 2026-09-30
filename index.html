@@ -403,6 +403,16 @@
                 <option value="scroll">滚动</option>
               </select></label
             >
+            <button
+              id="hemoToggle"
+              data-icon="cavity"
+              aria-controls="hemodynamics"
+              aria-label="四腔读数"
+              aria-pressed="false"
+              title="显示或隐藏四腔压力与容积的模拟值"
+            >
+              <span>四腔读数</span>
+            </button>
             <button id="volume" aria-pressed="false" title="在选中导联上叠加相对左室容积">
               <svg viewBox="0 0 24 24"><path d="M3 3v18h18M6 15c6 0 4-9 9-9s1 7 6 7" /></svg
               ><span id="volumeLabel">左室容积</span>
@@ -449,6 +459,35 @@
           <span id="bandKey">多出的 55 ms</span>
           <span id="tip">双击波形放大</span>
         </div>
+      </section>
+      <section id="hemodynamics" aria-label="四腔压力与容积教学模拟" hidden>
+        <table aria-labelledby="hemoSide">
+          <thead>
+            <tr>
+              <th><strong id="hemoSide">正常</strong> · 模拟</th>
+              <th scope="col">左房</th>
+              <th scope="col">左室</th>
+              <th scope="col">右房</th>
+              <th scope="col">右室</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">压力 <small>mmHg</small></th>
+              <td></td>
+              <td></td>
+              <td></td>
+              <td></td>
+            </tr>
+            <tr>
+              <th scope="row">容积 <small>mL</small></th>
+              <td></td>
+              <td></td>
+              <td></td>
+              <td></td>
+            </tr>
+          </tbody>
+        </table>
       </section>
       <footer id="transport">
         <div id="keys">
@@ -628,7 +667,14 @@
       </p>
       <p>
         电压单位为
-        mV。蓝色虚线表示相对左室容积，使用独立的归一化刻度。对照时双行分别显示各侧容积，波形叠加时只画正常侧容积。图形随窗口自适应，不能用实体尺量取毫米数。
+        mV。蓝色虚线与「四腔读数」中的左室容积来自同一模型，使用独立的归一化刻度。对照时双行分别显示各侧容积，波形叠加时只画正常侧容积。图形随窗口自适应，不能用实体尺量取毫米数。
+      </p>
+      <h3>四腔读数</h3>
+      <p>
+        点击心电图上方的「四腔读数」，在播放栏上方查看同一时刻四个心腔的模拟压力（mmHg）和容积（mL）。同步对照时，青色为正常侧，橙色为示例或实验侧。点击「等容收缩」，再单步前进，观察心室压力和容积怎样变化。
+      </p>
+      <p>
+        读数来自简化的循环模型，仅供教学。心肌形变、瓣叶和血流粒子仍按预设时序运动，粒子数量不表示实际流量。
       </p>
       <h3>颜色与图层</h3>
       <ul>
@@ -650,7 +696,7 @@
       <p>
         房颤采用可重复的 30
         拍序列。房扑仅演示固定比例下传。两者省略整体心房收缩。室速仅演示右室起源的单形性室速，心房按
-        75 次/分独立激动。这些示例按实际心搏间隔调整动画，不计算血压或每搏输出量。
+        75 次/分独立激动。这些示例按实际心搏间隔调整动画，无法预测患者的血压或每搏输出量。
       </p>
       <p>
         12

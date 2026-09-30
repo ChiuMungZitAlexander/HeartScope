@@ -1,6 +1,7 @@
 // A single source for chart samples, numerical readouts and timing.
 import { FLUTTER_PEAK, LEADS, NORMAL_END, QRS_START, voltages } from './leads.ts'
-import type { Rhythm } from './rhythm.ts'
+import { wrap, type Rhythm } from './rhythm.ts'
+import { hemodynamics, leftVolumeTrace } from './hemodynamics.ts'
 import type { AVSequence, SequenceEvent, SequenceKind } from './sequence.ts'
 
 export type Signals = ReturnType<typeof signals>
@@ -8,11 +9,8 @@ export type GridLayout = 'grid' | 'list' | 'single'
 export type LeadBox = ReturnType<typeof layoutBoxes>[number]
 
 export const order = [0, 3, 6, 9, 1, 4, 7, 10, 2, 5, 8, 11]
-export const wrap = (value: number, period: number) => {
-  const m = value % period
-  if (Math.abs(m) < 1e-8 || period - Math.abs(m) < 1e-8) return 0
-  return m < 0 ? m + period : m
-}
+export { wrap }
+
 export function signals(clock: Rhythm) {
   const { sequence } = clock
   // Atrial cycle, visible group and repeat period can all be different.
@@ -22,13 +20,13 @@ export function signals(clock: Rhythm) {
   const step = rr / count
   const voltageAt = (ms: number) =>
     sequence ? sequence.voltages(ms) : voltages(clock.toRef(ms), clock.condition)
-  const channels = Array.from({ length: 13 }, () => new Float64Array(count + 1))
+  const channels = Array.from({ length: LEADS.length }, () => new Float64Array(count + 1))
   // Complete AV dissociation may take a minute to repeat. Populate only the
   // visible pages when the rate changes, including a wrap across period zero.
   const pageSize = 512
   const ready = new Uint8Array(Math.ceil(count / pageSize))
   let remaining = ready.length
-  function cache(start = 0, span = rr) {
+  function cache(start = 0, span = rr, includeVolume = true) {
     const first = Math.floor(wrap(start, rr) / step)
     const stop = first + Math.min(count, Math.ceil(span / step) + 1)
     for (let cursor = first; remaining && cursor < stop;) {
@@ -41,12 +39,13 @@ export function signals(clock: Rhythm) {
         const ms = (i * rr) / count
         const v = voltageAt(ms)
         for (let j = 0; j < LEADS.length; j++) channels[j][i] = v[j]
-        channels[12][i] = clock.state(ms).V
       }
       if (page === 0) for (const row of channels) row[count] = row[0]
       ready[page] = 1
       remaining--
     }
+    // Keep the circulation solver off the ECG-only rendering path.
+    if (includeVolume && !channels[12]) channels[12] = leftVolumeTrace(clock)
     return channels
   }
   // Evaluate cursor values at exactly the requested instant. The drawing cache
@@ -54,7 +53,7 @@ export function signals(clock: Rhythm) {
   let instant = NaN,
     vector: number[]
   function read(lead: number, time: number) {
-    if (lead === 12) return clock.state(wrap(time, rr)).V
+    if (lead === 12) return hemodynamics(clock, time).lv.volume
     if (instant !== time) {
       instant = time
       vector = voltageAt(wrap(time, rr))

@@ -624,10 +624,11 @@ dialog pre {
   --bar: clamp(54px,7.1dvh,68px);
   --deck: clamp(234px,33dvh,380px);
   --pad: clamp(15px,1.9vw,34px);
-  --controls: clamp(57px,7.4dvh,74px);
+  --playback: clamp(57px,7.4dvh,74px);
   --side: clamp(260px,21.6vw,340px);
 }
 #app {
+  --controls: calc(var(--playback) + var(--readouts, 0px));
   grid-template-rows: var(--bar) minmax(0, 1fr) var(--deck) var(--controls);
   grid-template-areas: 'head head' 'heart layers' 'traces traces' 'transport transport';
   min-height: 610px;
@@ -1022,6 +1023,7 @@ select:focus-visible {
 }
 #transport {
   grid-area: transport;
+  margin-top: var(--readouts, 0px);
   min-width: 0;
   display: flex;
   align-items: center;
@@ -1432,7 +1434,7 @@ select:focus-visible {
   :root {
     --bar: 51px;
     --pad: 11px;
-    --controls: 86px;
+    --playback: 86px;
     --deck: clamp(245px,37dvh,350px);
   }
   #app {

@@ -1,4 +1,5 @@
 import { test } from 'bun:test'
+import { hemodynamics } from '../src/hemodynamics.ts'
 import assert from 'node:assert/strict'
 import { signals, wrap, layoutBoxes, sampleAt } from '../src/signal.ts'
 import { rhythm } from '../src/rhythm.ts'
@@ -19,7 +20,7 @@ test('Cursor voltages and volume repeat across cycles at every supported heart r
       v.forEach((x, j) => near(x, expected[j], 0.006))
       near(v[0] + v[2], v[1], 1e-10)
       near(v[3] + v[4] + v[5], 0, 1e-10)
-      near(data.read(12, moment), clock.state(m).V, 0.002)
+      near(data.read(12, moment), hemodynamics(clock, m).lv.volume)
     }
   }
 })

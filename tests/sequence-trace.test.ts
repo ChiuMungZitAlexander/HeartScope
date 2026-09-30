@@ -1,4 +1,5 @@
 import { test } from 'bun:test'
+import { hemodynamics } from '../src/hemodynamics.ts'
 import assert from 'node:assert/strict'
 import { traceBoxes } from '../src/comparison.ts'
 import { rhythm } from '../src/rhythm.ts'
@@ -73,7 +74,7 @@ test('Drawing pages and cursor readings match through negative scroll positions 
         for (let i = Math.ceil(start / data.step); i * data.step < start + span; i += 19) {
           const time = i * data.step
           const index = ((i % data.count) + data.count) % data.count
-          const values = [...sequence.voltages(time), clock.state(time).V]
+          const values = [...sequence.voltages(time), hemodynamics(clock, time).lv.volume]
           for (const [lead, value] of values.entries()) {
             near(rows[lead][index], value)
             near(data.read(lead, time), value)

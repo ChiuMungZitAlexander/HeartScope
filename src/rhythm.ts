@@ -6,6 +6,12 @@ import type { AVSequence } from './sequence.ts'
 import { BUNDLE_END, QRS_START } from './leads.ts'
 import { activate, referencePaths, type Activation } from './network.ts'
 
+export const wrap = (value: number, period: number) => {
+  const m = value % period
+  if (Math.abs(m) < 1e-8 || period - Math.abs(m) < 1e-8) return 0
+  return m < 0 ? m + period : m
+}
+
 // A fractional cycle wrapped across a group boundary can land a few ulps
 // before a landmark. Keep the marker on the intended side of the event.
 export function snapTime(ms: number, target = Math.round(ms)) {
