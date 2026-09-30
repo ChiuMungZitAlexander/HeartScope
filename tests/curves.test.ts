@@ -2,6 +2,8 @@ import { test } from 'bun:test'
 import assert from 'node:assert/strict'
 import { curveModel, curveReading, axes } from '../src/curves.ts'
 import { cardiacOutput, hemodynamics } from '../src/hemodynamics.ts'
+import { perfusion } from '../src/perfusion.ts'
+import { arteries } from '../src/territories.ts'
 import { conduction, freeExperiment } from '../src/conduction.ts'
 import { rhythm } from '../src/rhythm.ts'
 import { sequenceClock } from '../src/sequence.ts'
@@ -31,6 +33,24 @@ test('Both traces share axes over the full rhythm, even outside the visible grou
       }
       assert.equal(curveModel(clock, 'blocked', chamber).series[0].trace, model.series[1].trace)
       assert.equal(curveModel(clock, 'normal', chamber).series[0].trace, model.series[0].trace)
+    }
+  }
+})
+
+test('Coronary curves share scales and the same physical time as each of the two hearts', () => {
+  const clock = sequenceClock(rhythm(83), 'af', 113)
+  for (const id of arteries) {
+    const model = curveModel(clock, 'compare', id)
+    assert.equal(model.quantity.min, 0)
+    assert.equal(model.series.length, 2)
+    for (const { trace, clock: timing } of model.series) {
+      assert.ok(trace.quantity.every((v) => v >= 0 && v <= model.quantity.max))
+      assert.ok(trace.pressure.every((v) => v >= model.pressure.min && v <= model.pressure.max))
+      for (const i of [0, 123, Math.floor(trace.quantity.length * 0.83)]) {
+        const state = perfusion(timing, i * trace.step)
+        near(trace.quantity[i], state[id].flow)
+        near(trace.pressure[i], state.aorta)
+      }
     }
   }
 })

@@ -87,3 +87,11 @@ test('Pressure and volume share one chamber selector, while ECG stays the defaul
   const pump = trace.match(/<table id="pump"[\s\S]*?<\/table>/)?.[0] ?? ''
   for (const unit of ['mmHg', 'mL', 'L/min', '每搏量', '心输出量']) expect(pump).toContain(unit)
 })
+
+test('The offline perfusion view opens separately from ECG and has three artery choices', () => {
+  expect(html).toMatch(/<button[^>]+id="perfusionToggle"[^>]+aria-pressed="false"/)
+  const buttons = [...html.matchAll(/<button[^>]+data-artery="(\w+)"/g)]
+  expect(buttons.map((m) => m[1])).toEqual(['lad', 'lcx', 'rca'])
+  expect(html).toContain('供血区')
+  expect(html).toContain('mL/min')
+})

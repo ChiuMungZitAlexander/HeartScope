@@ -147,6 +147,7 @@ export function electricalLayers(
     t: number,
     move: Point,
     timing?: Activation | SequenceFrame,
+    dimFibers = false,
   ) => {
     if (active) active.electric.visible = false
     if (!visible) return
@@ -168,6 +169,7 @@ export function electricalLayers(
       layers.set(route, active)
     }
     active.electric.visible = true
+    active.dim.value = dimFibers
     state.t = frame?.ventricularMs ?? t
     active.update(state, move, activation, frame?.atrialMs, frame?.atrialPeriod)
   }
@@ -610,10 +612,12 @@ export function makeElectric(
   }
   const time = { value: 0 }
   const atrialTime = { value: 0 }
+  const dim = { value: false }
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       ms: time,
       atrialMs: atrialTime,
+      dim,
       flutter: { value: flutter },
       waves: { value: waves },
     },
@@ -642,6 +646,7 @@ export function makeElectric(
       }`,
     fragmentShader: `
       uniform float ms, atrialMs;
+      uniform bool dim;
       uniform bool flutter;
       uniform vec4 waves[${AF_COUNT}];
       varying vec4 info;
@@ -685,6 +690,9 @@ export function makeElectric(
         } else if (style > 1.5) {
           gl_FragColor = vec4(vec3(.46,.46,.53),.38*core*dash);
         }
+        // In the supply map keep active impulses, but mute resting fibers
+        // so their paths cannot be mistaken for coronary branches.
+        if(dim) gl_FragColor.a *= .22 + .7 * illumination;
         #include <colorspace_fragment>
       }`,
   })
@@ -847,5 +855,5 @@ export function makeElectric(
     position.needsUpdate = tangent.needsUpdate = true
   }
   update({ t: 0 })
-  return { electric, update }
+  return { electric, update, dim }
 }

@@ -5,6 +5,7 @@ import type { LayerKey, LayerOptions } from './anatomy.ts'
 export function setupLayers(invalidate: () => void) {
   const opts: LayerOptions = {
     labels: true,
+    artery: null,
     opacity: 0.56,
     wall: true,
     cavity: true,

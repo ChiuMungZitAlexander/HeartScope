@@ -19,6 +19,8 @@ import { $, context2d } from './dom.ts'
 import { FLUTTER_PEAK, LBBB_R, QRS_START, R_PRIME } from './leads.ts'
 import type { Coordinates, LayerOptions, Project } from './anatomy.ts'
 import type { Rhythm } from './rhythm.ts'
+import type { Artery } from './perfusion.ts'
+import { arteries, territories } from './territories.ts'
 import type { Transit } from './network.ts'
 
 export interface ViewState {
@@ -225,6 +227,7 @@ type Annotation = [
 ]
 interface HitBox {
   site: Site | undefined
+  artery: Artery | undefined
   name: string
   x: number
   y: number
@@ -369,7 +372,8 @@ export function landmarks(clock: Rhythm, time = 0) {
 export function annotate(
   canvas: HTMLCanvasElement,
   jump: (ms: number, site?: Site) => void,
-  heart = $('heart'),
+  heart: HTMLCanvasElement,
+  selectArtery: (id: Artery) => void,
 ) {
   let lastClock: Rhythm | undefined
   let tags: ReturnType<typeof landmarks>
@@ -388,7 +392,11 @@ export function annotate(
     }
     const part = hit(e)
     heart.style.cursor = part ? 'pointer' : ''
-    heart.title = part ? '点击' + part.name + '标注定位心动时相' : ''
+    heart.title = part?.artery
+      ? '查看' + part.name + '供血区'
+      : part
+        ? '点击' + part.name + '标注定位心动时相'
+        : ''
   })
   heart.addEventListener('pointerdown', (e) => {
     const part = hit(e)
@@ -398,7 +406,10 @@ export function annotate(
         : null
   })
   heart.addEventListener('pointerup', (e) => {
-    if (down && down.name === hit(e)?.name) jump(down.ms, down.site)
+    if (down && down.name === hit(e)?.name) {
+      if (down.artery) selectArtery(down.artery)
+      else jump(down.ms, down.site)
+    }
     down = null
   })
   heart.addEventListener('pointercancel', () => (down = null))
@@ -438,25 +449,41 @@ export function annotate(
     const width = bound(Math.min(w / 1140, h / 1078) * 535 * view.zoom, w * 0.21, w * 0.39)
     const size = paired ? (w < 435 ? 11 : 13) : w < 590 ? 12 : w < 850 ? 14 : 16
     const font = '"Avenir Next","PingFang SC","Microsoft YaHei",sans-serif'
-    const items = labels
-      .map(([name, abbr, p, i, ms, site]) => ({
-        name,
-        abbr,
-        ms,
-        site,
-        pos: project(p),
-        marker: i === 3,
-        node:
-          p === SA_NODE ||
-          p === AV_NODE ||
-          p === HIS_SITE ||
-          p === PAC_SITE ||
-          p === PVC_SITE ||
-          p === AF_SITE ||
-          p === FLUTTER_SITE,
-        color: ['#79d9ff', '#ffacb8', '#ffd170', '#ff958d'][i],
-      }))
-      .filter(({ pos: [x, y] }) => x > 4 && x < w - 4 && y > 14 && y < h - 14)
+    const items = (
+      opts.artery
+        ? (opts.coronary ? arteries : []).map((artery) => {
+            const { name, abbr, site, color } = territories[artery]
+            return {
+              name,
+              abbr,
+              pos: project(site),
+              color,
+              artery,
+              ms: time,
+              site: undefined,
+              marker: false,
+              node: false,
+            }
+          })
+        : labels.map(([name, abbr, p, i, ms, site]) => ({
+            name,
+            abbr,
+            artery: undefined,
+            ms,
+            site,
+            pos: project(p),
+            marker: i === 3,
+            node:
+              p === SA_NODE ||
+              p === AV_NODE ||
+              p === HIS_SITE ||
+              p === PAC_SITE ||
+              p === PVC_SITE ||
+              p === AF_SITE ||
+              p === FLUTTER_SITE,
+            color: ['#79d9ff', '#ffacb8', '#ffd170', '#ff958d'][i],
+          }))
+    ).filter(({ pos: [x, y] }) => x > 4 && x < w - 4 && y > 14 && y < h - 14)
     items.sort((a, b) => a.pos[0] - b.pos[0])
     // In the paired view give each side one node and one bundle. Otherwise
     // both bundle leaders can run across the same ventricular wavefront.
@@ -483,6 +510,7 @@ export function annotate(
           abbr,
           ms,
           site,
+          artery,
           pos: [x, y],
           color,
           marker,
@@ -495,6 +523,7 @@ export function annotate(
         if (gap < 8) continue
         clicks.push({
           site,
+          artery,
           name,
           x: tx + dir * size * name.length * 0.5,
           y: ty + 5,
@@ -505,8 +534,9 @@ export function annotate(
         g.save()
         g.shadowColor = '#041322'
         g.shadowBlur = 4
-        g.lineWidth = 1
-        g.strokeStyle = '#c1daedac'
+        const selected = artery === opts.artery
+        g.lineWidth = selected ? 1.6 : 1
+        g.strokeStyle = selected ? color : '#c1daedac'
         g.beginPath()
         g.moveTo(tx - dir * 9, ty)
         // Preserve the luminous SA/AV nodes and red obstruction markers.
@@ -518,14 +548,14 @@ export function annotate(
         if (!marker && !node) {
           g.beginPath()
           g.arc(x, y, 3.25, 0, Math.PI * 2)
-          g.fillStyle = '#e3f4ff'
+          g.fillStyle = artery ? color : '#e3f4ff'
           g.fill()
           g.lineWidth = 1.5
           g.strokeStyle = '#091a2c'
           g.stroke()
         }
         g.textAlign = dir < 0 ? 'right' : 'left'
-        g.fillStyle = '#ecf6ff'
+        g.fillStyle = selected ? color : '#ecf6ff'
         g.font = '550 ' + size + 'px ' + font
         g.fillText(name, tx, ty + 4)
         g.font = '600 ' + (size - 3) + 'px ' + font

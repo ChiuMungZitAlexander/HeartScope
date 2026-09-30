@@ -1,9 +1,43 @@
 #app:not([data-layout='curves']) :is(#curveChoice, #pump),
+#app:not([data-perfusion]) :is(#arteries, #perfusionHint),
+#app[data-perfusion] :is(#curveChoice, #electrical, #gestures),
 #app[data-layout='curves'] :is(.selection, .leadTitle, #measure, #volume, #bandKey) {
   display: none;
 }
-#curveToggle[aria-pressed='false'] {
+#curveToggle[aria-pressed='false'],
+#perfusionToggle[aria-pressed='false'] {
   color: #b5d5ef;
+}
+#arteries {
+  display: flex;
+  align-items: center;
+}
+#arteries button {
+  padding-inline: 9px;
+  gap: 5px;
+}
+#arteries button::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--artery);
+}
+#arteries span {
+  font-size: 11px;
+}
+#arteries button[aria-pressed='true'] {
+  color: var(--artery);
+  background: color-mix(in srgb, var(--artery) 15%, #061321);
+}
+#app[data-perfusion] #layoutText {
+  display: inline;
+}
+@media (min-width: 980px) {
+  #app[data-perfusion] #layoutText::before {
+    content: '供血区示意　';
+    color: var(--muted);
+  }
 }
 #curveChoice select {
   color: var(--mint);
@@ -105,27 +139,60 @@
   }
 }
 /* Keep the curve entry beside the ECG layouts on compact toolbars. */
-@media (max-width: 1520px) {
+@media (max-width: 1600px) {
   #ribbon .leadTitle {
     display: none;
   }
 }
-@media (max-width: 1350px) {
+@media (max-width: 1500px) {
   #ribbon #electrical {
     display: none;
   }
 }
-@media (min-width: 776px) and (max-width: 1110px), (max-width: 365px) {
+@media (max-width: 1460px) {
+  #layouts button {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 1340px) {
+  #arteries span {
+    display: none;
+  }
+}
+@media (max-width: 1240px) {
+  #app[data-perfusion] #layouts button:not(#perfusionToggle),
+  #app[data-perfusion] #scaleText {
+    display: none;
+  }
+  #app[data-perfusion] #perfusionToggle > span {
+    display: none;
+  }
+  #app[data-perfusion] #perfusionToggle::before {
+    content: '← 心电图';
+  }
+  #perfusionToggle span span {
+    display: none;
+  }
+}
+@media (min-width: 776px) and (max-width: 1180px), (max-width: 416px) {
   #curveToggle span span {
     display: none;
   }
 }
-@media (min-width: 776px) and (max-width: 1015px), (max-width: 435px) {
+@media (min-width: 776px) and (max-width: 1065px), (max-width: 488px) {
   #app #voltage {
     display: none;
   }
 }
 @media (max-width: 775px) {
+  #app[data-perfusion] #ribbon {
+    grid-template-columns: auto 1fr;
+  }
+  #arteries button {
+    flex: 1;
+    font-size: 12px;
+    padding-inline: 4px;
+  }
   #app[data-layout='curves'] #waveArea {
     --summary: 58px;
   }
@@ -210,7 +277,19 @@
     display: none;
   }
 }
+@media (max-width: 416px) {
+  #layouts button,
+  #app[data-layout='list']:not(.focused) #layouts button {
+    padding-inline: 4px;
+  }
+}
 @media (max-width: 365px) {
+  #layouts button {
+    padding-inline: 2px;
+  }
+  #app[data-perfusion] #waveKeys button {
+    padding-inline: 3px;
+  }
   #app #curveChoice {
     min-width: 54px;
   }

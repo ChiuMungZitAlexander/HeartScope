@@ -176,7 +176,7 @@ const panes: Pane[] = [
   {
     canvas,
     blocked: false,
-    labels: annotate($('tags'), seekInBeat, canvas),
+    labels: annotate($('tags'), seekInBeat, canvas, (id) => trace.selectArtery(id)),
   },
   {
     canvas: peer,
@@ -192,6 +192,7 @@ const panes: Pane[] = [
         else seekInBeat(ms)
       },
       peer,
+      (id) => trace.selectArtery(id),
     ),
   },
 ]
@@ -254,13 +255,27 @@ function frame(now: number) {
   const s = clock.baseline.state(ms)
   const delayed = scene === 'normal' ? null : clock.state(t)
   if (!$('app').classList.contains('focused')) {
+    opts.artery = trace.selectedArtery()
+    if (opts.artery)
+      setText(
+        'perfusionHint',
+        !opts.coronary
+          ? '打开「冠状动脉」图层查看血管'
+          : !opts.wall || opts.opacity === 0
+            ? '显示心肌壁并提高不透明度以查看供血区'
+            : !opts.blood
+              ? '打开「稀疏血流」图层查看流动亮带'
+              : !opts.labels
+                ? '点击下方分支按钮切换供血区'
+                : '点击冠脉标注切换供血区　拖动旋转',
+      )
     for (const pane of panes) {
       if (!pane.model || pane.lost || !pane.canvas.clientWidth) continue
       const state = pane.blocked ? delayed : s
       if (!state) continue
       const timing = pane.blocked ? clock : clock.baseline
       const time = timing.sequence ? t : ms
-      const project = pane.model.draw(state, opts, view, timing, time)
+      const project = pane.model.draw(state, opts, view, timing, t)
       pane.labels(project, opts, view, scene === 'compare', timing, time)
     }
   }
@@ -459,7 +474,7 @@ $('replay').onclick = () => {
   replayLabel(true)
 }
 for (const control of document.querySelectorAll(
-  '#ribbon button:not(#hemoToggle, #valveToggle, #curveToggle),#ribbon select:not(#chamber)',
+  '#ribbon button:not(#hemoToggle, #valveToggle, #curveToggle, #perfusionToggle, [data-artery]),#ribbon select:not(#chamber)',
 )) {
   control.addEventListener(
     control.tagName === 'SELECT' ? 'change' : 'click',

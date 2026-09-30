@@ -1,6 +1,8 @@
 import type { ComparisonClock } from './conduction.ts'
 import { phases } from './cycle.ts'
 import { curvePanel } from './curve-panel.ts'
+import { arteries, territories } from './territories.ts'
+import type { Artery } from './perfusion.ts'
 import { valveState } from './hemodynamics.ts'
 import { LEADS, QRS_START, NORMAL_END, BUNDLE_END, PVC_QRS_MS, FLUTTER_PERIOD } from './leads.ts'
 import {
@@ -110,7 +112,11 @@ export function timeline(api: TimelineControls) {
   const chamber = $('chamber')
   const toggle = $('curveToggle')
   const ecgLabel = plot.getAttribute('aria-label')!
-  let plotting = false
+  const perfusionToggle = $('perfusionToggle')
+  const arteryButtons = Array.from($('arteries').querySelectorAll('button'))
+  let plotting: 'chamber' | 'perfusion' | null = null
+  let artery: Artery = 'lad'
+  const selectedArtery = () => (plotting === 'perfusion' ? artery : null)
   const layoutButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-layout]'))
   const waveButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-wave]'))
   const atrialKey = waveButtons.find((b) => b.dataset.wave === '49')!
@@ -206,21 +212,51 @@ export function timeline(api: TimelineControls) {
   // curves. A lesson jump can change the reference lead without exiting.
   function showLayout() {
     $('app').dataset.layout = plotting ? 'curves' : layout
-    toggle.setAttribute('aria-pressed', String(plotting))
+    $('app').toggleAttribute('data-perfusion', plotting === 'perfusion')
+    toggle.setAttribute('aria-pressed', String(plotting === 'chamber'))
+    perfusionToggle.setAttribute('aria-pressed', String(plotting === 'perfusion'))
+    perfusionToggle.setAttribute(
+      'aria-label',
+      plotting === 'perfusion' ? '冠脉灌注，返回心电图' : '冠脉灌注',
+    )
     for (const b of layoutButtons)
       b.setAttribute('aria-pressed', String(!plotting && b.dataset.layout === layout))
-    plot.setAttribute('aria-label', plotting ? '拖动压力与容积曲线定位，上下键切换心腔' : ecgLabel)
+    plot.setAttribute(
+      'aria-label',
+      plotting === 'perfusion'
+        ? '拖动冠脉灌注曲线定位，上下键切换冠脉'
+        : plotting
+          ? '拖动压力与容积曲线定位，上下键切换心腔'
+          : ecgLabel,
+    )
     $('tip').textContent = layout === 'single' ? '双击返回多导联' : '拖动定位　双击放大'
     api.closePanel()
   }
-  function toggleCurves() {
-    plotting = !plotting
+  function toggleCurves(next: typeof plotting) {
+    plotting = plotting === next ? null : next
     drag = tap = null
     measuring(false)
     showLayout()
     redraw()
   }
-  toggle.onclick = toggleCurves
+  toggle.onclick = () => toggleCurves('chamber')
+  perfusionToggle.onclick = () => toggleCurves('perfusion')
+  function syncArtery(next: Artery) {
+    artery = next
+    for (const button of arteryButtons)
+      button.setAttribute('aria-pressed', String(button.dataset.artery === next))
+  }
+  function selectArtery(next: Artery) {
+    syncArtery(next)
+    redraw()
+  }
+  for (const button of arteryButtons) {
+    const id = button.dataset.artery as Artery
+    const { name, abbr, region, color } = territories[id]
+    button.style.setProperty('--artery', color)
+    button.title = name + ' ' + abbr + ' 供血区示意 · ' + region
+    button.onclick = () => selectArtery(id)
+  }
   chamber.onchange = redraw
   function setLayout(next: Layout) {
     if (next === layout && boxes.length) return
@@ -250,7 +286,7 @@ export function timeline(api: TimelineControls) {
     const l = b.dataset.layout
     if (l === 'key' || l === 'single' || l === 'grid' || l === 'list')
       b.onclick = () => {
-        if (plotting) toggleCurves()
+        if (plotting) toggleCurves(null)
         setLayout(l)
       }
   })
@@ -750,7 +786,19 @@ export function timeline(api: TimelineControls) {
     }
     if (dirty) {
       if (plotting) {
-        curves.paint(bg, w, h, start, span, clock, scene, selected, normal, blocked)
+        curves.paint(
+          bg,
+          w,
+          h,
+          start,
+          span,
+          clock,
+          scene,
+          selected,
+          normal,
+          blocked,
+          selectedArtery(),
+        )
         dirty = false
       } else paint()
     }
@@ -867,6 +915,8 @@ export function timeline(api: TimelineControls) {
     plot.addEventListener(evt, release)
   return {
     draw,
+    selectedArtery,
+    selectArtery,
     setScene,
     showKey,
     selectFeatureLead: choose,
@@ -885,6 +935,10 @@ export function timeline(api: TimelineControls) {
     },
     selectNext(delta: number) {
       if (!plotting) return choose((selected + delta + 12) % 12)
+      if (plotting === 'perfusion')
+        return selectArtery(
+          arteries[(arteries.indexOf(artery) + delta + arteries.length) % arteries.length],
+        )
       const n = chamber.options.length
       chamber.selectedIndex = (chamber.selectedIndex + delta + n) % n
       redraw()

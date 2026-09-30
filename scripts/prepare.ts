@@ -16,6 +16,7 @@ function mapVector([x, y, z]: Vertex, fn: (value: number, index: number) => numb
 }
 const [az, el, roll] = [36, 47, 2].map((d) => (d * Math.PI) / 180)
 const { sin, cos } = Math
+const unitsPerMm = 5.97
 function project([x, y, z]: Vertex): Vertex {
   x -= 18
   y += 122
@@ -24,9 +25,9 @@ function project([x, y, z]: Vertex): Vertex {
   const b = -sin(az) * sin(el) * x + cos(az) * sin(el) * y + cos(el) * z
   const c = sin(az) * cos(el) * x - cos(az) * cos(el) * y + sin(el) * z
   return [
-    677 + 5.97 * (a * cos(roll) + b * sin(roll)),
-    597 - 5.97 * (b * cos(roll) - a * sin(roll)),
-    5.97 * c,
+    677 + unitsPerMm * (a * cos(roll) + b * sin(roll)),
+    597 - unitsPerMm * (b * cos(roll) - a * sin(roll)),
+    unitsPerMm * c,
   ]
 }
 function load(id: number, rounds = 4): Surface {
@@ -144,8 +145,10 @@ function packLayer(group: keyof HeartModel, ids: Part[]): PackedMesh {
     idx: number[] = [],
     keys: number[] = [],
     rims: number[] = []
+  const segments = new Map<number, [number, number]>()
   for (const [id, kind] of ids) {
     if (id === 3413 || id === 3427) continue
+    const first = keys.length
     const { verts, f } = id === 3411 ? aorticSurface() : load(id, id <= 2425 ? 6 : 4)
     const dist = planes[id] || (() => -1)
     const inds = new Map<string, number>()
@@ -181,6 +184,7 @@ function packLayer(group: keyof HeartModel, ids: Part[]): PackedMesh {
       }
       for (let k = 1; k < poly.length - 1; k++) idx.push(poly[0], poly[k], poly[k + 1])
     }
+    if (group === 'coronary') segments.set(id, [first, keys.length])
   }
   if (pos.some((x) => !Number.isFinite(x) || Math.abs(x) > 32766) || keys.length > 65535)
     throw Error('quantization overflow')
@@ -191,15 +195,113 @@ function packLayer(group: keyof HeartModel, ids: Part[]): PackedMesh {
     pos: b64(new Int16Array(pos)),
     idx: b64(new Uint16Array(idx)),
     k: b64(new Uint8Array(keys)),
-    rims: b64(new Uint8Array(rims)),
+    rims: b64(group === 'coronary' ? coronaryBands(pos, idx, segments) : new Uint8Array(rims)),
     ids: ids.map((k) => k[0]),
   }
 }
-const coronaries = [
-  2737, 2631, 2633, 2634, 2635, 2636, 2641, 2642, 2643, 2645, 2646, 2647, 2649, 2650, 2651, 2652,
-  2692, 2693, 2694, 2695, 2696, 2667, 2668, 2670, 2671, 2672, 2673, 2674, 2676, 2714, 2715, 2716,
-  2717, 2719, 2723,
+// BodyParts3D FMA part_of names in the OBJ headers determine the territory.
+// Odd kinds keep the brighter trunk shading. The third field identifies the
+// upstream segment, or the proximal cap in the original atlas mm coordinates.
+const coronaries: [id: number, kind: number, upstream: number | Vertex][] = [
+  [2737, 15, [23.4, -119, 1259]], // Left main
+  [2631, 9, 2737], // LAD
+  [2633, 10, 2642],
+  [2634, 10, 2633],
+  [2635, 10, 2631],
+  [2636, 10, 2635],
+  [2641, 10, 2631],
+  [2642, 10, 2631],
+  [2643, 10, 2631],
+  [2645, 10, 2631],
+  [2646, 10, 2631],
+  [2647, 10, 2641],
+  [2649, 13, 2737], // Circumflex
+  [2650, 14, 2649],
+  [2651, 14, 2650],
+  [2652, 14, 2651],
+  [2692, 11, 2723], // Posterior descending (RCA in this atlas)
+  [2693, 12, 2723],
+  [2694, 12, 2693],
+  [2695, 12, 2693],
+  [2696, 12, 2692],
+  [2667, 12, 2672],
+  [2668, 12, 2667],
+  [2670, 12, 2723],
+  [2671, 12, 2723],
+  [2672, 12, 2723],
+  [2673, 12, 2671],
+  [2674, 12, 2672],
+  [2676, 12, 2670],
+  [2714, 12, 2723],
+  [2715, 12, 2714],
+  [2716, 12, 2714],
+  [2717, 12, 2714],
+  [2719, 12, 2714],
+  [2723, 11, [5, -132, 1248]], // RCA
 ]
+function coronaryBands(pos: number[], idx: number[], segments: Map<number, [number, number]>) {
+  const points = Array.from({ length: pos.length / 3 }, (_, i) =>
+    new Vector3().fromArray(pos, i * 3).divideScalar(24),
+  )
+  const links = points.map(() => new Set<number>())
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = idx[i],
+      b = idx[i + 1],
+      c = idx[i + 2]
+    links[a].add(b).add(c)
+    links[b].add(c).add(a)
+    links[c].add(a).add(b)
+  }
+  const distances = new Float64Array(points.length).fill(Infinity)
+  const queue: number[] = []
+  for (const [id, , upstream] of coronaries) {
+    const [begin, end] = segments.get(id)!
+    if (typeof upstream !== 'number') {
+      const root = new Vector3(...project(upstream))
+      let seed = begin
+      for (let i = begin + 1; i < end; i++)
+        if (points[i].distanceToSquared(root) < points[seed].distanceToSquared(root)) seed = i
+      distances[seed] = 0
+      queue.push(seed)
+      continue
+    }
+    // The OBJ surfaces overlap but share no vertices. Connect all contacts
+    // within 1 mm of the parent so the two sides of a fork stay in phase.
+    const [first, last] = segments.get(upstream)!
+    let from = first,
+      to = begin,
+      shortest = Infinity
+    for (let i = first; i < last; i++) {
+      for (let j = begin; j < end; j++) {
+        const d = points[i].distanceToSquared(points[j])
+        if (d <= unitsPerMm ** 2) links[i].add(j)
+        if (d < shortest) {
+          shortest = d
+          from = i
+          to = j
+        }
+      }
+    }
+    // The atlas has gaps between LCx segments FJ2649–2652. Bridge only in
+    // the distance graph, retaining the actual gap in the path length.
+    if (shortest > unitsPerMm ** 2) links[from].add(to)
+  }
+  // Relax weighted triangle edges from both ostia. Reuse the unused rim
+  // channel for distance (0–320 mm) so the renderer needs no extra buffers.
+  for (const i of queue) {
+    for (const j of links[i]) {
+      const d = distances[i] + points[i].distanceTo(points[j])
+      if (d >= distances[j]) continue
+      distances[j] = d
+      queue.push(j)
+    }
+  }
+  return Uint8Array.from(distances, (d) => {
+    const mm = d / unitsPerMm
+    if (mm > 320) throw Error('Unreachable coronary surface or path longer than 320 mm')
+    return Math.round((mm * 255) / 320)
+  })
+}
 const model: HeartModel = {
   wall: packLayer('wall', [
     [2428, 0],
@@ -221,7 +323,7 @@ const model: HeartModel = {
   ),
   coronary: packLayer(
     'coronary',
-    coronaries.map((i) => [i, [2631, 2649, 2723, 2737, 2692].includes(i) ? 9 : 10]),
+    coronaries.map(([id, kind]) => [id, kind]),
   ),
 }
 const file = path.join(root, 'heart.json')

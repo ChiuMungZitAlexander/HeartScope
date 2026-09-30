@@ -194,6 +194,7 @@
             <rect x="5" y="2" width="14" height="20" rx="7" />
             <path d="M12 6v4" /></svg
           ><span id="gestures">点击标注定位　拖动旋转　滚轮缩放</span>
+          <span id="perfusionHint">点击冠脉标注切换供血区　拖动旋转</span>
         </div>
         <button id="miniPhase"><span id="miniPhaseText">心室射血</span><b>瓣膜状态</b></button>
         <div class="zoom">
@@ -388,6 +389,20 @@
             >
               <span><span>压容</span>曲线</span>
             </button>
+            <button
+              id="perfusionToggle"
+              aria-pressed="false"
+              aria-controls="arteries plot pump heart heartB"
+              aria-label="冠脉灌注"
+              title="查看冠状动脉血流和心肌供血区，再点一次返回心电图"
+            >
+              <span>冠脉<span>灌注</span></span>
+            </button>
+          </div>
+          <div id="arteries" class="seg" role="group" aria-label="冠脉与心肌供血区">
+            <button data-artery="lad" aria-pressed="true">前降支<span>LAD</span></button>
+            <button data-artery="lcx" aria-pressed="false">回旋支<span>LCx</span></button>
+            <button data-artery="rca" aria-pressed="false">右冠<span>RCA</span></button>
           </div>
           <label id="curveChoice" class="choice">
             <select id="chamber" aria-label="选择压力与容积曲线的心腔">
@@ -507,6 +522,38 @@
               </tr>
               <tr title="按完整节律的实际射血总量折算每分钟平均值">
                 <th scope="row">平均心输出量 <small>L/min</small></th>
+                <td></td>
+                <td></td>
+              </tr>
+            </tbody>
+            <tbody hidden>
+              <tr title="以体循环动脉压力近似主动脉压">
+                <th scope="row">主动脉压 <small>mmHg</small></th>
+                <td></td>
+                <td></td>
+              </tr>
+              <tr class="endpoint" title="右房压与心肌挤压效应的简化估计">
+                <th scope="row">有效背压 <small>mmHg</small></th>
+                <td></td>
+                <td></td>
+              </tr>
+              <tr title="主动脉压减去所选分支的有效背压">
+                <th scope="row">灌注压差 <small>mmHg</small></th>
+                <td></td>
+                <td></td>
+              </tr>
+              <tr class="endpoint" title="三支冠脉当前的流量之和">
+                <th scope="row">三支合计 <small>mL/min</small></th>
+                <td></td>
+                <td></td>
+              </tr>
+              <tr class="stroke" title="所选分支此刻的模拟血流量">
+                <th scope="row">分支流量 <small>mL/min</small></th>
+                <td></td>
+                <td></td>
+              </tr>
+              <tr title="所选分支在完整节律内的平均流量">
+                <th scope="row">分支均值 <small>mL/min</small></th>
                 <td></td>
                 <td></td>
               </tr>
@@ -749,6 +796,29 @@
         电压单位为
         mV。蓝色虚线与「四腔读数」中的左室容积来自同一模型，使用独立的归一化刻度。对照时双行分别显示各侧容积，波形叠加时只画正常侧容积。图形随窗口自适应，不能用实体尺量取毫米数。
       </p>
+      <h3>冠脉灌注与心肌供血区</h3>
+      <p>
+        点「冠脉灌注」（窄屏显示「冠脉」）。用分支按钮或心脏旁的标注切换血管，也可在波形区按上下键。再点「冠脉灌注」或「←
+        心电图」返回。珊瑚红的前降支（LAD）对应左室前壁、前间隔和心尖，紫色的回旋支（LCx）对应左室侧壁和后外侧壁，蓝色的右冠（RCA）对应右室游离壁和左室下壁。切到「后面观」可看后降支。
+      </p>
+      <p>
+        上图是模拟主动脉压，下图是所选分支流量。保持正常 75
+        次/分，点「心室射血」再点「心室充盈」。充盈时心肌对血管的挤压减弱，前降支流量从约 67 升至
+        156 mL/min。分支均值按完整节律计算。跨瓣流量使用 mL/s，比较时请注意单位。
+      </p>
+      <p>
+        「冠状动脉」控制血管显示，「稀疏血流」控制亮带与跨瓣粒子，「心肌壁」控制供血区底色。颜色表示右优势型供血区示意，真实边界因人而异。本模型使用固定阻力，未模拟狭窄或缺血。可参阅<a
+          href="https://www.ncbi.nlm.nih.gov/sites/books/NBK470256/"
+          target="_blank"
+          rel="noopener"
+          >冠脉解剖</a
+        >和<a
+          href="https://pmc.ncbi.nlm.nih.gov/articles/PMC9724998/"
+          target="_blank"
+          rel="noopener"
+          >冠脉血流的时相变化</a
+        >。
+      </p>
       <h3>压力与容积曲线</h3>
       <p>
         点「压容曲线」（窄屏显示「曲线」）查看左室压力和容积随时间的变化。拖动曲线定位，用下拉菜单或在波形区按上下键切换心腔。同步对照时，青色实线表示正常侧，橙色虚线表示示例或实验侧。再点一次可回到同一时刻的心电图。
@@ -773,7 +843,9 @@
       </p>
       <h3>颜色与图层</h3>
       <ul>
-        <li>蓝色表示右心与肺动脉血流，粉红表示左心与主动脉血流。心脏表面的红色分支是冠状动脉。</li>
+        <li>
+          蓝色表示右心与肺动脉血流，粉红表示左心与主动脉血流。心脏表面的冠状动脉默认显示为红色，进入灌注视图后按分支着色。
+        </li>
         <li>
           在正常侧，上方的金色光点是窦房结，下方的是房室结。红叉标出示例中阻断的束支。虚线示意心房内的传播，实线示意希氏束、左右束支及末梢分支。心肌泛金表示去极化，淡紫表示心室复极。
         </li>

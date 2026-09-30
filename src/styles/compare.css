@@ -488,7 +488,9 @@
   }
   #app[data-scene='compare']:not(.focused):not([data-layout='list']) {
     min-height: 840px;
-    grid-template-rows: var(--bar) minmax(239px, 1fr) auto min(34dvh, 300px) var(--controls);
+    grid-template-rows: var(--bar) minmax(239px, 1fr) auto clamp(190px, 34dvh, 300px) var(
+        --controls
+      );
   }
   #app[data-scene='compare']:not(.focused):not([data-layout='list']) #lesson {
     grid-template-columns: 132px minmax(0, 1fr);

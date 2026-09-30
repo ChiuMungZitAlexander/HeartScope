@@ -1,6 +1,9 @@
 import * as T from 'three'
 import { makeFlow } from './flow.ts'
 import { valveState } from './hemodynamics.ts'
+import type { Artery } from './perfusion.ts'
+import { perfusion } from './perfusion.ts'
+import { territoryWeights } from './territories.ts'
 import {
   AF_COUNT,
   AF_SCALE,
@@ -12,7 +15,7 @@ import {
   PVC_RADIUS,
 } from './electric.ts'
 import { FLUTTER_PERIOD, PVC_QRS_MS } from './leads.ts'
-import type { Rhythm } from './rhythm.ts'
+import { wrap, type Rhythm } from './rhythm.ts'
 import type { Activation, Transit } from './network.ts'
 import { deform, type BeatState, type MotionState } from './cycle.ts'
 import type { HeartModel, PackedMesh } from './model.ts'
@@ -24,6 +27,7 @@ export type LayerKey = Surface | 'electric' | 'blood' | 'motion' | 'valves'
 export interface LayerOptions extends Record<LayerKey, boolean> {
   labels: boolean
   opacity: number
+  artery: Artery | null
 }
 
 export type Coordinates = readonly [x: number, y: number, z: number, field?: number]
@@ -50,6 +54,8 @@ export type Drawing = typeof drawing
 
 const vertexShader = `
 attribute float part,band;
+attribute vec3 supply;
+varying vec3 weights;
 uniform float k, A, ten, early;
 uniform vec3 rvKTE;
 varying vec3 norm, origin;
@@ -90,6 +96,7 @@ vec3 motion(vec3 p){
 }
 void main(){
   trim=band;
+  weights=supply;
   kind=part;
   origin=vec3(position.x+700.,550.-position.y,position.z);
   vec3 p=motion(origin);
@@ -105,6 +112,10 @@ void main(){
   gl_Position=projectionMatrix*mv;
 }`
 const fragmentShader = `
+uniform vec3 selectedBed;
+uniform vec4 perfusionPhase,perfusionStrength;
+varying vec3 weights;
+const vec3 lad=vec3(1.,.33,.22), lcx=vec3(.66,.41,1.), rca=vec3(.14,.62,1.);
 uniform float ms, atrialMs, pEnd, recoveryRef, excitement, ten, A, delayedSide;
 uniform bool dropped, pac, ventricularFocus, af, flutter;
 uniform vec3 pacOrigin, pvcOrigin;
@@ -132,9 +143,19 @@ void main(){
   vec3 cold=vec3(.58,.79,1.);
   vec3 warm=vec3(1.,.87,.81);
   vec3 c;
+  bool mapping=dot(selectedBed,selectedBed)>.5;
   if(kind<2.5){
     c=vec3(.759,.353,.44)*(.5+.54*key)+cold*(.69*rim+.42*glow+.13*side)+warm*.17*spec;
     c+=vec3(.065,.029,.022)*(kind<.5?ten:max(0.,A));
+    if(mapping && kind<.5){
+      float weight=dot(weights,selectedBed);
+      float lit=smoothstep(.34,.66,weight);
+      vec3 bed=weights.x*lad+weights.y*lcx+weights.z*rca;
+      float perfusion=dot(selectedBed,perfusionStrength.xyz);
+      vec3 tint=mix(bed*.48,bed*(.78+.22*perfusion),lit);
+      c=tint*(.52+.50*key)+cold*(.48*rim+.24*glow)+warm*.24*spec;
+      c+=.16*wave(weight-.5,.048)*vec3(1.,.93,.87);
+    }
   }else if(kind<6.5){
     bool right=kind>3.5&&kind<5.5;
     vec3 base=right?vec3(.024,.19,.31):vec3(.37,.072,.15);
@@ -148,7 +169,24 @@ void main(){
     c+=vec3(.33,.41,.46)*smoothstep(.876,.99,trim);
   }else{
     c=vec3(.98,.22,.19)*(.54+.47*key)+vec3(1.,.72,.59)*(.33*spec+.095*glow+.07*rim);
-    if(kind>9.5)c*=.83;
+    // Distances from the ostium are baked into the rest mesh. Phase and
+    // strength are in LAD, LCx, RCA, left main order.
+    bool right=kind>10.5&&kind<12.5, main=kind>14.5;
+    bool thin=mod(floor(kind+.5),2.)==0.;
+    bool activeBed=right?selectedBed.z>.5:main?selectedBed.z<.5:
+                   (kind<10.5?selectedBed.x>.5:selectedBed.y>.5);
+    if(thin)c*=.83;
+    int branch=right?2:main?3:kind<10.5?0:1;
+    float phase=perfusionPhase[branch];
+    float strength=perfusionStrength[branch];
+    float crest=fract(trim*(320./32.)-phase+.5)-.5;
+    float light=wave(crest,.105)*strength;
+    if(mapping){
+      vec3 hue=right?rca:main?mix(lad,lcx,selectedBed.y):(kind<10.5?lad:lcx);
+      c=hue*(activeBed?.90:.58)+vec3(activeBed?.23:.04)+warm*.25*spec;
+      light*=activeBed?1.25:.44;
+    }else light*=.76;
+    c=mix(c,vec3(1.,.98,.86),sat(light));
   }
   if(kind<6.5&&excitement>.5){
     bool atr=(kind>.5&&kind<2.5)||kind>4.5;
@@ -224,6 +262,7 @@ varying vec2 tc;
 uniform sampler2D wall,cavity,vessels,coronary;
 uniform vec4 onLayer;
 uniform float opacity;
+uniform vec3 selectedBed;
 void main(){
   vec4 w=texture2D(wall,tc)*onLayer.x;
   vec4 h=texture2D(cavity,tc)*onLayer.y;
@@ -238,6 +277,8 @@ void main(){
     float thick=clamp((w.a-h.a)*12.,0.,1.);
     float glint=smoothstep(.44,.91,w.g);
     float amount=hasWall*clamp((.19+.27*thick+.55*glint)*opacity*1.35+.81*smoothstep(.64,1.,opacity),0.,1.);
+    if(dot(selectedBed,selectedBed)>.5)
+      amount=max(amount,hasWall*smoothstep(0.,.83,opacity));
     c=mix(h.rgb,w.rgb,amount);
   }
   if(v.a>0.){
@@ -247,8 +288,11 @@ void main(){
   }
   if(a.a>0.){
     float cover=max(w.a,max(h.a,v.a));
-    float visibility=smoothstep(-.055,.002,a.a-cover);
-    c=mix(c,a.rgb,mix(.035,.87,visibility));
+    // In the perfusion view keep the coronary grooves visible through
+    // overlying tissue, while still attenuating the far side of the heart.
+    bool mapping=dot(selectedBed,selectedBed)>.5;
+    float visibility=smoothstep(mapping?-.27:-.055,.002,a.a-cover);
+    c=mix(c,a.rgb,mix(.035,mapping?.98:.87,visibility));
   }
   gl_FragColor=vec4(c,1.);
 }`
@@ -262,14 +306,22 @@ function from64<A extends Int16Array | Uint16Array | Uint8Array>(
   for (let j = 0; j < bytes.length; j++) bytes[j] = raw.charCodeAt(j)
   return new Type(bytes.buffer)
 }
-function geometry(entry: PackedMesh) {
+function geometry(entry: PackedMesh, wall: boolean) {
   const pos = from64(Int16Array, entry.pos),
     arr = new Float32Array(pos.length)
   for (let j = 0; j < pos.length; j += 3)
     point(pos[j] / 24, pos[j + 1] / 24, pos[j + 2] / 24).toArray(arr, j)
   const geo = new T.BufferGeometry()
   geo.setAttribute('position', new T.BufferAttribute(arr, 3))
-  geo.setAttribute('part', new T.BufferAttribute(from64(Uint8Array, entry.k), 1))
+  const part = from64(Uint8Array, entry.k)
+  geo.setAttribute('part', new T.BufferAttribute(part, 1))
+  if (wall) {
+    const supply = new Float32Array(pos.length)
+    for (let j = 0; j < pos.length; j += 3)
+      if (part[j / 3] === 0)
+        supply.set(territoryWeights(pos[j] / 24, pos[j + 1] / 24, pos[j + 2] / 24), j)
+    geo.setAttribute('supply', new T.BufferAttribute(supply, 3))
+  }
   geo.setAttribute('band', new T.BufferAttribute(from64(Uint8Array, entry.rims), 1, true))
   geo.setIndex(new T.BufferAttribute(from64(Uint16Array, entry.idx), 1))
   geo.computeVertexNormals()
@@ -294,6 +346,9 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
   const drawElectrical = electricalLayers(drawing, rig, point, waves),
     flow = makeFlow(drawing, rig, point)
   const u = {
+    selectedBed: { value: new T.Vector3() },
+    perfusionPhase: { value: new T.Vector4() },
+    perfusionStrength: { value: new T.Vector4() },
     delayedSide: { value: 0 },
     rvKTE: { value: new T.Vector3() },
     ms: { value: 0 },
@@ -325,11 +380,15 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
     uniforms: u,
     side: T.DoubleSide,
   })
-  const cu = { onLayer: { value: new T.Vector4() }, opacity: { value: 0.56 } }
+  const cu = {
+    onLayer: { value: new T.Vector4() },
+    opacity: { value: 0.56 },
+    selectedBed: u.selectedBed,
+  }
   const textures: Partial<Record<Surface, T.IUniform<T.Texture>>> = {}
   const layers = surfaces.map((name, i) => {
     const rt = new T.WebGLRenderTarget(1, 1, { generateMipmaps: false })
-    const mesh = new T.Mesh(geometry(data[name]), mat)
+    const mesh = new T.Mesh(geometry(data[name], name === 'wall'), mat)
     mesh.frustumCulled = false
     const scene = new T.Scene()
     scene.add(mesh)
@@ -386,9 +445,22 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
     opts: LayerOptions,
     view: ViewState,
     clock: Rhythm,
-    ms: number,
+    time: number,
   ): Project {
     const { condition } = clock
+    const ms = clock.sequence ? time : wrap(time, clock.rr)
+    u.selectedBed.value.set(
+      Number(opts.artery === 'lad'),
+      Number(opts.artery === 'lcx'),
+      Number(opts.artery === 'rca'),
+    )
+    if (opts.coronary && opts.blood) {
+      const { lad, lcx, rca } = perfusion(clock, time)
+      const phase = wrap((lad.transport + lcx.transport) / 0.88, 1)
+      const strength = Math.min(1.25, (lad.flow + lcx.flow) / 185)
+      u.perfusionPhase.value.set(phase, phase, wrap(rca.transport / 0.34, 1), phase)
+      u.perfusionStrength.value.set(strength, strength, Math.min(1.25, rca.flow / 65), strength)
+    } else u.perfusionStrength.value.set(0, 0, 0, 0)
     const frame = clock.sequence?.frame(ms)
     const activation = frame?.activation ?? clock.activation
     if (lastActivation !== activation) setActivation(activation)
@@ -410,7 +482,7 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
     u.delayedSide.value = condition === 'rbbb' ? 1 : condition === 'lbbb' ? -1 : 0
     u.excitement.value = Number(opts.electric)
     // Set the shared wavelet phases before rendering either the tissue or overlays.
-    drawElectrical(condition, opts.electric, ms, move, frame ?? activation)
+    drawElectrical(condition, opts.electric, ms, move, frame ?? activation, !!opts.artery)
     cu.opacity.value = opts.opacity
     camera.zoom = view.zoom
     camera.updateProjectionMatrix()

@@ -1,8 +1,10 @@
 import { peerName, type Scene } from './comparison.ts'
 import type { ComparisonClock } from './conduction.ts'
 import { axes, chambers, curveModel, curveReading, ventricle } from './curves.ts'
-import { $, setText } from './dom.ts'
+import { $, setText, formatTenth } from './dom.ts'
 import { hemodynamics, type Chamber } from './hemodynamics.ts'
+import { perfusion, type Artery } from './perfusion.ts'
+import { territories } from './territories.ts'
 import { LEADS } from './leads.ts'
 import { wrap, type Signals } from './signal.ts'
 
@@ -129,14 +131,16 @@ function grid(
     }
   }
   if (ecg) labels(ecg, voltage, LEADS[lead], 'mV')
-  labels(pressure, model.pressure, '压力', 'mmHg')
-  labels(quantity, model.quantity, '容积', 'mL')
+  labels(pressure, model.pressure, model.coronary ? '主动脉' : '压力', 'mmHg')
+  if (model.coronary) labels(quantity, model.quantity, '流量', 'mL/min')
+  else labels(quantity, model.quantity, '容积', 'mL')
 }
 
 export function curvePanel() {
   const table = $('pump')
   const selector = $('chamber')
   let chamber: Chamber
+  let artery: Artery | null = null
   let model: ReturnType<typeof curveModel>
   let view: ReturnType<typeof axes>
   let lead: number
@@ -154,21 +158,34 @@ export function curvePanel() {
     selected: number,
     normal: Signals,
     blocked: Signals,
+    branch: Artery | null,
   ) {
     lead = selected
     chamber = selector.value as Chamber
+    artery = branch
     view = axes(w, h)
-    model = curveModel(clock, scene, chamber)
+    model = curveModel(clock, scene, artery ?? chamber)
     series = model.series.map((s) => (s.peer ? blocked : normal))
+    if (table.tBodies[0].hidden !== !!artery) {
+      table.tBodies[0].hidden = !!artery
+      table.tBodies[1].hidden = !artery
+      table.setAttribute('aria-label', artery ? '冠脉灌注模拟' : '心腔读数与心室泵血量模拟')
+    }
     setText('pumpPeer', peerName(clock))
-    const name = chambers[chamber]
-    const side = chambers[ventricle(chamber)]
-    for (const node of table.querySelectorAll('[data-chamber]'))
-      if (node.textContent !== name) node.textContent = name
-    for (const node of table.querySelectorAll('[data-ventricle]'))
-      if (node.textContent !== side) node.textContent = side
-    setText('layoutText', name + ' · ' + (view.ecg ? LEADS[lead] + ' 导联' : '压容曲线'))
-    setText('tip', '拖动定位　↑ ↓ 切换心腔')
+    if (artery) {
+      const { abbr, region } = territories[artery]
+      setText('layoutText', abbr + ' · ' + region)
+      setText('tip', '拖动定位　↑ ↓ 切换冠脉')
+    } else {
+      const name = chambers[chamber]
+      const side = chambers[ventricle(chamber)]
+      for (const node of table.querySelectorAll('[data-chamber]'))
+        if (node.textContent !== name) node.textContent = name
+      for (const node of table.querySelectorAll('[data-ventricle]'))
+        if (node.textContent !== side) node.textContent = side
+      setText('layoutText', name + ' · ' + (view.ecg ? LEADS[lead] + ' 导联' : '压容曲线'))
+      setText('tip', '拖动定位　↑ ↓ 切换心腔')
+    }
     setText('scaleText', '窗口 ' + Math.round(span) + ' ms')
     ctx.clearRect(0, 0, w, h)
     grid(ctx, view, model, lead, span, h)
@@ -205,10 +222,10 @@ export function curvePanel() {
     for (const [i, s] of model.series.entries()) {
       const column = s.peer ? 2 : 1
       const side = s.peer ? $('pumpPeer').textContent : '正常'
-      const body = table.tBodies[0]
+      const body = table.tBodies[artery ? 1 : 0]
       function write(v: number, index: number) {
         const cell = body.rows[index].cells[column]
-        const value = v.toFixed(index === 5 ? 2 : 1)
+        const value = artery ? formatTenth(v) : v.toFixed(index === 5 ? 2 : 1)
         if (cell.textContent !== value) cell.textContent = value
         return value
       }
@@ -221,13 +238,25 @@ export function curvePanel() {
         ctx.stroke()
       }
       if (view.ecg) marker(ordinate(view.ecg, voltage, series[i].read(lead, time)))
-      const current = curveReading(s.clock, chamber, time)
-      const values = fields.map((key, index) => write(current[key], index))
-      readings.push(
-        `${side}，${chambers[chamber]}压力 ${values[0]} mmHg，容积 ${values[1]} mL，${chambers[ventricle(chamber)]}每搏量 ${values[4]} mL，平均心输出量 ${values[5]} L/min`,
-      )
-      marker(ordinate(view.pressure, model.pressure, current.pressure))
-      marker(ordinate(view.quantity, model.quantity, current.volume))
+      if (artery) {
+        const p = perfusion(s.clock, time)
+        const { backPressure, gradient, flow, mean } = p[artery]
+        const extra = p.lad.flow + p.lcx.flow + p.rca.flow
+        const values = [p.aorta, backPressure, gradient, extra, flow, mean].map(write)
+        readings.push(
+          `${side}，${territories[artery].name}，主动脉压 ${values[0]} mmHg，灌注压差 ${values[2]} mmHg，流量 ${values[4]} mL/min，平均 ${values[5]} mL/min`,
+        )
+        marker(ordinate(view.pressure, model.pressure, p.aorta))
+        marker(ordinate(view.quantity, model.quantity, flow))
+      } else {
+        const current = curveReading(s.clock, chamber, time)
+        const values = fields.map((key, index) => write(current[key], index))
+        readings.push(
+          `${side}，${chambers[chamber]}压力 ${values[0]} mmHg，容积 ${values[1]} mL，${chambers[ventricle(chamber)]}每搏量 ${values[4]} mL，平均心输出量 ${values[5]} L/min`,
+        )
+        marker(ordinate(view.pressure, model.pressure, current.pressure))
+        marker(ordinate(view.quantity, model.quantity, current.volume))
+      }
     }
     return readings.join('。')
   }
@@ -235,6 +264,10 @@ export function curvePanel() {
     return model.series
       .map((s) => {
         const side = s.peer ? $('pumpPeer').textContent : '正常'
+        if (artery) {
+          const p = perfusion(s.clock, time)
+          return `${side}　${p.aorta.toFixed(1)} mmHg　${formatTenth(p[artery].flow)} mL/min`
+        }
         const value = hemodynamics(s.clock, time)[chamber]
         return side + '　' + value.pressure.toFixed(1) + ' mmHg　' + value.volume.toFixed(1) + ' mL'
       })
