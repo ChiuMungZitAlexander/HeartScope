@@ -5,6 +5,8 @@ interface Controls {
   tags: HTMLCanvasElement
   tagsB: HTMLCanvasElement
   plot: HTMLCanvasElement
+  chamber: HTMLSelectElement
+  pump: HTMLTableElement
   opacity: HTMLInputElement
   bpm: HTMLInputElement
   labBlock: HTMLSelectElement

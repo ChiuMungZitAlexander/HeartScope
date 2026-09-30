@@ -69,3 +69,21 @@ test('The offline lesson selector includes every rhythm while the lab imports si
   )
   expect(options('labSource')).toEqual(Object.keys(presets).sort())
 })
+
+test('Pressure and volume share one chamber selector, while ECG stays the default', () => {
+  const trace = html.slice(
+    html.indexOf('<section id="trace"'),
+    html.indexOf('<section id="hemodynamics"'),
+  )
+  expect(trace).toMatch(/<button[^>]+id="curveToggle"[^>]+aria-pressed="false"/)
+  const chamber = trace.match(/<select id="chamber"[^>]*>([\s\S]*?)<\/select>/)?.[1] ?? ''
+  expect([...chamber.matchAll(/<option value="(\w+)"/g)].map((m) => m[1]).sort()).toEqual([
+    'la',
+    'lv',
+    'ra',
+    'rv',
+  ])
+  expect(chamber).toContain('value="lv" selected')
+  const pump = trace.match(/<table id="pump"[\s\S]*?<\/table>/)?.[0] ?? ''
+  for (const unit of ['mmHg', 'mL', 'L/min', '每搏量', '心输出量']) expect(pump).toContain(unit)
+})

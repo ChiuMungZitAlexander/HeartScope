@@ -45,6 +45,9 @@ function forwardFlow(valve: Orifice, gradient: number) {
 const unstressed = [10, 10, 700, 2600, 10, 10, 150, 300]
 const initial = [40, 100, 130, 540, 40, 100, 80, 180] // stressed mL, 5 L total
 const compliance = { sa: 1.5, sv: 90, pa: 5, pv: 18 } // mL/mmHg
+// Indices in the volume buffer and the four-lane drive/valve buffers.
+// Each valve lane carries blood leaving the corresponding chamber.
+const chambers = { la: [0, 0], lv: [1, 1], ra: [4, 2], rv: [5, 3] } as const
 
 function smooth(x: number) {
   return x * x * (3 - 2 * x)
@@ -60,6 +63,49 @@ function activation(t: number) {
   if (t < 250) return 0.34 * smooth((t - onset) / (250 - onset))
   if (t < peak) return 0.34 + 0.66 * smooth((t - 250) / (peak - 250))
   return smooth((end - t) / (end - peak))
+}
+
+// The event API filters by peak time. Map QRS onsets back into the same
+// full period so an early peak still has the correct preceding boundary.
+function pumpMeasures(clock: Rhythm, volumes: Float64Array, transport: Float64Array) {
+  const period = clock.sequence?.period ?? clock.rr
+  const count = volumes.length / 8
+  const step = period / count
+  const starts = clock.sequence
+    ? clock.sequence
+        .events(0, period)
+        .filter((e) => e.kind === 'qrs')
+        .map((e) => wrap(e.start, period))
+        .sort((a, b) => a - b)
+    : [clock.activation.qrsStart]
+  const indices = starts.map((t) => Math.ceil(t / step))
+
+  // The next filling phase may already exceed this beat's EDV after an
+  // ectopic beat. Read the volumes bracketing actual forward ejection.
+  function ejection(first: number, end: number, side: 'lv' | 'rv') {
+    const [v, outlet] = chambers[side]
+    const volume = (i: number) => volumes[(i % count) * 8 + v] + unstressed[v]
+    let edv = volume(first),
+      esv = edv,
+      strokeVolume = 0
+    for (let i = first; i < end; i++) {
+      const passed = transport[(i % count) * 4 + outlet]
+      if (!passed) continue
+      if (strokeVolume === 0) edv = volume(i)
+      strokeVolume += passed
+      esv = volume(i + 1)
+    }
+    return { edv, esv, strokeVolume }
+  }
+  const beats = starts.map((start, i) => {
+    const first = indices[i],
+      end = indices[i + 1] ?? indices[0] + count
+    return { start, lv: ejection(first, end, 'lv'), rv: ejection(first, end, 'rv') }
+  })
+  // Total mL per period in ms, converted to L/min including all pauses.
+  const average = (side: 'lv' | 'rv') =>
+    (beats.reduce((sum, b) => sum + b[side].strokeVolume, 0) * 60) / period
+  return { beats, lv: average('lv'), rv: average('rv') }
 }
 
 function solve(clock: Rhythm) {
@@ -130,6 +176,7 @@ function solve(clock: Rhythm) {
       const volumes = new Float64Array(count * 8)
       const transport = new Float64Array(count * 4)
       advance({ volumes, transport })
+      const output = pumpMeasures(clock, volumes, transport)
       // Convert step volumes into mL since each valve opened. At the
       // period seam an inlet can already be partway through filling.
       for (let k = 0; k < 4; k++) {
@@ -141,7 +188,7 @@ function solve(clock: Rhythm) {
           transport[j] = passed
         }
       }
-      return { period, step, drive, volumes, transport }
+      return { period, step, drive, volumes, transport, output }
     }
   }
   throw new RangeError('Circulation did not converge to a periodic solution')
@@ -156,6 +203,46 @@ function circulation(clock: Rhythm) {
     cache.set(clock, result)
   }
   return result
+}
+
+// The complete ventricular beat containing ms, bounded by successive QRS
+// onsets on the absolute timeline. Volumes in mL, average output in L/min.
+export function cardiacOutput(clock: Rhythm, ms: number) {
+  if (!Number.isFinite(ms)) throw new RangeError('Expected a finite time in ms')
+  const { output, period } = circulation(clock)
+  const { beats } = output
+  const cycle = Math.round((ms - wrap(ms, period)) / period)
+  const origin = cycle * period
+  // A sequence computes events on its own rhythm clock. At a fractional
+  // onset it may differ by a few ulps from the repeated solution above.
+  const i = beats.findLastIndex((beat) => origin + beat.start <= ms + 1e-8)
+  // Before the first onset, the previous period's last beat is still active.
+  const beat = beats.at(i)!
+  const start = Math.min(ms, (i < 0 ? cycle - 1 : cycle) * period + beat.start)
+  const end =
+    i + 1 < beats.length ? origin + beats[i + 1].start : (cycle + 1) * period + beats[0].start
+  return {
+    start,
+    end,
+    lv: { ...beat.lv, cardiacOutput: output.lv },
+    rv: { ...beat.rv, cardiacOutput: output.rv },
+  }
+}
+
+export function chamberTrace(clock: Rhythm, chamber: Chamber) {
+  const { volumes, drive, period, step } = circulation(clock)
+  const [v, e] = chambers[chamber]
+  const count = volumes.length / 8
+  const volume = new Float64Array(count + 1)
+  const pressure = new Float64Array(count + 1)
+  for (let i = 0; i < count; i++) {
+    const stressed = volumes[8 * i + v]
+    volume[i] = stressed + unstressed[v]
+    pressure[i] = stressed * drive[4 * i + e]
+  }
+  volume[count] = volume[0]
+  pressure[count] = pressure[0]
+  return { pressure, volume, period, step }
 }
 
 // Match the ECG drawing grid, including its duplicated endpoint. Supply a

@@ -22,12 +22,13 @@ async function browserBundle(minify: boolean) {
 }
 
 export async function renderPage(minify: boolean) {
-  const [template, main, compare, lab, hemodynamics, license, bundle] = await Promise.all([
+  const [template, main, compare, lab, hemodynamics, curves, license, bundle] = await Promise.all([
     read('index.html'),
     read('src/styles/main.css'),
     read('src/styles/compare.css'),
     read('src/styles/lab.css'),
     read('src/styles/hemodynamics.css'),
+    read('src/styles/curves.css'),
     read('THREE-LICENSE.txt'),
     browserBundle(minify),
   ])
@@ -35,7 +36,7 @@ export async function renderPage(minify: boolean) {
   const replacements = new Map([
     ['{{VERSION}}', label],
     ['{{THREE}}', dependencies.three],
-    ['/* STYLES */', [main, compare, lab, hemodynamics].join('\n')],
+    ['/* STYLES */', [main, compare, lab, hemodynamics, curves].join('\n')],
     ['<!--LICENSE-->', license.replaceAll('&', '&amp;').replaceAll('<', '&lt;')],
     ['<!--APP-->', '<script>' + bundle.replace(/<\/script/gi, '<\\/script') + '</script>'],
   ])

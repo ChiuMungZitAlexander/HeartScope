@@ -125,7 +125,7 @@
     gap: 3px;
   }
 }
-@media (min-width: 776px) and (max-width: 1190px) {
+@media (min-width: 776px) and (max-width: 1340px) {
   #app[data-layout='list']:not(.focused) #trace {
     grid-template-rows: 78px minmax(0, 1fr) 29px;
   }

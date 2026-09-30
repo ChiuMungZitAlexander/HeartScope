@@ -1367,6 +1367,7 @@ select:focus-visible {
   #app {
     grid-template-columns: 1fr;
     grid-template-areas: 'head' 'heart' 'traces' 'transport';
+    overflow-y: auto;
   }
   #panelOpen {
     display: flex;

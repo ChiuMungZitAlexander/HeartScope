@@ -1,5 +1,6 @@
 import type { ComparisonClock } from './conduction.ts'
 import { phases } from './cycle.ts'
+import { curvePanel } from './curve-panel.ts'
 import { valveState } from './hemodynamics.ts'
 import { LEADS, QRS_START, NORMAL_END, BUNDLE_END, PVC_QRS_MS, FLUTTER_PERIOD } from './leads.ts'
 import {
@@ -72,7 +73,7 @@ interface Drag {
   id: number
   x: number
   y: number
-  b: TraceBox
+  b: Pick<TraceBox, 'x' | 'w' | 'lead'>
   start: number
   moved: boolean
 }
@@ -105,6 +106,11 @@ export function timeline(api: TimelineControls) {
     g = context2d(plot),
     base = document.createElement('canvas'),
     bg = context2d(base)
+  const curves = curvePanel()
+  const chamber = $('chamber')
+  const toggle = $('curveToggle')
+  const ecgLabel = plot.getAttribute('aria-label')!
+  let plotting = false
   const layoutButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-layout]'))
   const waveButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-wave]'))
   const atrialKey = waveButtons.find((b) => b.dataset.wave === '49')!
@@ -196,18 +202,33 @@ export function timeline(api: TimelineControls) {
     remembered[layout] = $('windowSize').value
     redraw()
   }
+  // Keep the active ECG layout, lead, time window and cursor behind the
+  // curves. A lesson jump can change the reference lead without exiting.
+  function showLayout() {
+    $('app').dataset.layout = plotting ? 'curves' : layout
+    toggle.setAttribute('aria-pressed', String(plotting))
+    for (const b of layoutButtons)
+      b.setAttribute('aria-pressed', String(!plotting && b.dataset.layout === layout))
+    plot.setAttribute('aria-label', plotting ? '拖动压力与容积曲线定位，上下键切换心腔' : ecgLabel)
+    $('tip').textContent = layout === 'single' ? '双击返回多导联' : '拖动定位　双击放大'
+    api.closePanel()
+  }
+  function toggleCurves() {
+    plotting = !plotting
+    drag = tap = null
+    measuring(false)
+    showLayout()
+    redraw()
+  }
+  toggle.onclick = toggleCurves
+  chamber.onchange = redraw
   function setLayout(next: Layout) {
     if (next === layout && boxes.length) return
     if (next === 'single') previous = layout
     layout = next
     if (next === 'key') choose(leads().includes(selected) ? selected : leads()[0])
-    $('app').dataset.layout = layout
-    layoutButtons.forEach((b) =>
-      b.setAttribute('aria-pressed', String(b.dataset.layout === layout)),
-    )
+    showLayout()
     $('windowSize').value = remembered[layout]
-    $('tip').textContent = layout === 'single' ? '双击返回多导联' : '拖动定位　双击放大'
-    api.closePanel()
     windowChanged()
   }
   function showKey(i: number) {
@@ -228,7 +249,10 @@ export function timeline(api: TimelineControls) {
   layoutButtons.forEach((b) => {
     const l = b.dataset.layout
     if (l === 'key' || l === 'single' || l === 'grid' || l === 'list')
-      b.onclick = () => setLayout(l)
+      b.onclick = () => {
+        if (plotting) toggleCurves()
+        setLayout(l)
+      }
   })
   waveButtons.forEach(
     (b) =>
@@ -355,8 +379,9 @@ export function timeline(api: TimelineControls) {
     const ms = Math.round(wrap(time, displaySpan))
     text('ms', String(ms))
     text('elapsed', ms + ' ms')
-    text('voltage', reading(selected, time))
     plot.setAttribute('aria-valuenow', String(ms))
+    if (plotting) return
+    text('voltage', reading(selected, time))
     plot.setAttribute(
       'aria-valuetext',
       LEADS[selected] +
@@ -723,16 +748,26 @@ export function timeline(api: TimelineControls) {
       dirty = true
       start = origin
     }
-    if (dirty) paint()
+    if (dirty) {
+      if (plotting) {
+        curves.paint(bg, w, h, start, span, clock, scene, selected, normal, blocked)
+        dirty = false
+      } else paint()
+    }
     g.clearRect(0, 0, w, h)
     g.drawImage(base, 0, 0, w, h)
-    for (const box of boxes) overlay(box, time)
+    if (plotting) {
+      const reading = curves.overlay(g, time, start, span, mode === 'sweep')
+      plot.setAttribute('aria-valuetext', $('elapsed').textContent + '，' + reading)
+    } else for (const box of boxes) overlay(box, time)
   }
   function position(e: PointerEvent) {
     const r = plot.getBoundingClientRect()
     const x = e.clientX - r.left,
       y = e.clientY - r.top
-    const b = boxes.find((b) => x >= b.x0 && x < b.x0 + b.cw && y >= b.y && y < b.y + b.h)
+    const b = plotting
+      ? { ...curves.bounds(), lead: selected }
+      : boxes.find((b) => x >= b.x0 && x < b.x0 + b.cw && y >= b.y && y < b.y + b.h)
     return { x, y, b }
   }
   function mark(ms: number) {
@@ -753,16 +788,19 @@ export function timeline(api: TimelineControls) {
     const { b, x, y } = position(e)
     if (!b) return
     tooltip.hidden = true
-    choose(b.lead)
-    if (x < b.x) return
+    if (!plotting) choose(b.lead)
+    if (x < b.x || x > b.end) return
     e.preventDefault()
+    // Pointer capture suppresses native focus. Let the next arrow key
+    // act on this plot without scrolling the mobile deck.
+    plot.focus({ preventScroll: true })
     const m = sampleAt(b, x, start, span)
     const isDouble =
       tap &&
       tap.lead === b.lead &&
       performance.now() - tap.time < 350 &&
       Math.hypot(x - tap.x, y - tap.y) < 20
-    if (isDouble && !measure) {
+    if (isDouble && !measure && !plotting) {
       tap = null
       setLayout(
         layout === 'single'
@@ -807,18 +845,20 @@ export function timeline(api: TimelineControls) {
       return
     }
     const t = sampleAt(b, x, start, span)
-    tooltip.textContent =
-      LEADS[b.lead] + '   ' + Math.round(wrap(t, displaySpan)) + ' ms   ' + reading(b.lead, t, 3)
+    tooltip.textContent = plotting
+      ? Math.round(wrap(t, displaySpan)) + ' ms\n' + curves.tooltip(t)
+      : LEADS[b.lead] + '   ' + Math.round(wrap(t, displaySpan)) + ' ms   ' + reading(b.lead, t, 3)
     tooltip.hidden = false
     tooltip.style.left = clamp(x + 13, 0, w - tooltip.offsetWidth) + 'px'
-    tooltip.style.top = (y > 42 ? y - 37 : y + 13) + 'px'
+    const top = y - tooltip.offsetHeight - 9
+    tooltip.style.top = (top >= 0 ? top : y + 13) + 'px'
   }
   plot.onpointerleave = () => {
     tooltip.hidden = true
   }
   function release(e: PointerEvent) {
     if (drag && e.pointerId === drag.id) {
-      if (!measure && !drag.moved && e.type === 'pointerup')
+      if (!plotting && !measure && !drag.moved && e.type === 'pointerup')
         tap = { x: drag.x, y: drag.y, lead: drag.b.lead, time: performance.now() }
       drag = null
     }
@@ -843,6 +883,11 @@ export function timeline(api: TimelineControls) {
       else return false
       return true
     },
-    selectNext: (delta: number) => choose((selected + delta + 12) % 12),
+    selectNext(delta: number) {
+      if (!plotting) return choose((selected + delta + 12) % 12)
+      const n = chamber.options.length
+      chamber.selectedIndex = (chamber.selectedIndex + delta + n) % n
+      redraw()
+    },
   }
 }

@@ -357,13 +357,13 @@
           <div id="dynamics"></div>
         </section>
       </aside>
-      <section id="trace" aria-label="12 导联心电图">
+      <section id="trace" aria-label="心电图与血流动力学曲线">
         <div id="ribbon">
           <div class="leadTitle">
             <svg viewBox="0 0 24 24"><path d="M1 12h5l4-10 4.5 20 3.5-10h5" /></svg
             ><strong>12 导联</strong>
           </div>
-          <div id="layouts" class="seg" role="group" aria-label="心电图布局">
+          <div id="layouts" class="seg" role="group" aria-label="波形视图">
             <button id="keyLayout" data-layout="key" aria-pressed="false" title="II、I、V1">
               重点导联
             </button>
@@ -379,7 +379,24 @@
             <button data-layout="single" aria-pressed="false" title="单导联放大">
               <svg viewBox="0 0 22 18"><path d="M1 10h5L9 2l4 14 3-8 2 2h3" /></svg>单导联
             </button>
+            <button
+              id="curveToggle"
+              aria-pressed="false"
+              aria-controls="plot pump"
+              aria-label="压力与容积曲线"
+              title="查看心腔压力、容积、每搏量和平均心输出量，再点一次返回心电图"
+            >
+              <span><span>压容</span>曲线</span>
+            </button>
           </div>
+          <label id="curveChoice" class="choice">
+            <select id="chamber" aria-label="选择压力与容积曲线的心腔">
+              <option value="lv" selected>左室</option>
+              <option value="rv">右室</option>
+              <option value="la">左房</option>
+              <option value="ra">右房</option>
+            </select>
+          </label>
           <div class="selection">
             <label class="choice"
               ><select id="lead" aria-label="选择导联" title="选择导联，双击波形可放大"></select
@@ -438,7 +455,7 @@
             <button
               class="ic"
               id="focus"
-              title="展开心电图"
+              title="展开波形"
               data-icon="expand"
               aria-pressed="false"
             ></button>
@@ -454,6 +471,47 @@
             tabindex="0"
           ></canvas>
           <div id="tooltip" hidden></div>
+          <table id="pump" aria-label="心腔读数与心室泵血量模拟">
+            <thead>
+              <tr>
+                <th>模拟</th>
+                <th scope="col">正常</th>
+                <th scope="col" id="pumpPeer">示例</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><span data-chamber></span>压力 <small>mmHg</small></th>
+                <td></td>
+                <td></td>
+              </tr>
+              <tr>
+                <th scope="row"><span data-chamber></span>容积 <small>mL</small></th>
+                <td></td>
+                <td></td>
+              </tr>
+              <tr class="endpoint" title="本搏射血前的心室容积">
+                <th scope="row"><span data-ventricle></span>舒张末容积 <small>mL</small></th>
+                <td></td>
+                <td></td>
+              </tr>
+              <tr class="endpoint" title="本搏射血后的心室容积">
+                <th scope="row"><span data-ventricle></span>收缩末容积 <small>mL</small></th>
+                <td></td>
+                <td></td>
+              </tr>
+              <tr class="stroke" title="从本次 QRS 起点到下次 QRS 起点，心室射出的血量">
+                <th scope="row"><span data-ventricle></span>每搏量 <small>mL</small></th>
+                <td></td>
+                <td></td>
+              </tr>
+              <tr title="按完整节律的实际射血总量折算每分钟平均值">
+                <th scope="row">平均心输出量 <small>L/min</small></th>
+                <td></td>
+                <td></td>
+              </tr>
+            </tbody>
+          </table>
         </div>
         <div id="readout">
           <div class="legend"><span id="layoutText">同步</span><span id="scaleText"></span></div>
@@ -676,7 +734,7 @@
       </p>
       <p>
         3×4 的四列共用同一时间段。点击导联名称选中，双击或双点波形放大，再双击返回。12
-        行视图可纵向比较。右上角的展开键可单独查看心电图，按 Esc 返回。
+        行视图可纵向比较。右上角的展开键可单独查看波形，按 Esc 返回。
       </p>
       <p>
         固定模式显示完整波形。扫描模式加亮已扫过的部分。滚动模式将波形向左移动，暂停后可在当前窗口中定位。选择「一组」可查看完整多拍示例。房颤的「平均周期」按平均室率计算，早搏的「参考周期」按基础心率计算。也可选择
@@ -690,6 +748,15 @@
       <p>
         电压单位为
         mV。蓝色虚线与「四腔读数」中的左室容积来自同一模型，使用独立的归一化刻度。对照时双行分别显示各侧容积，波形叠加时只画正常侧容积。图形随窗口自适应，不能用实体尺量取毫米数。
+      </p>
+      <h3>压力与容积曲线</h3>
+      <p>
+        点「压容曲线」（窄屏显示「曲线」）查看左室压力和容积随时间的变化。拖动曲线定位，用下拉菜单或在波形区按上下键切换心腔。同步对照时，青色实线表示正常侧，橙色虚线表示示例或实验侧。再点一次可回到同一时刻的心电图。
+      </p>
+      <p>
+        压力和容积跟随游标。每搏量是同侧心室从本次 QRS 起点到下次 QRS
+        起点的总射血量。平均心输出量按完整节律折算到每分钟。选「心房颤动」，依次点「短 RR」和「长
+        RR」，看左室每搏量如何变化，再比较两次的平均心输出量。
       </p>
       <h3>四腔读数与跨瓣血流</h3>
       <p>

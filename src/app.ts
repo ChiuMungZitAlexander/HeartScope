@@ -204,7 +204,7 @@ const trace = timeline({
   pause: () => play(false),
   closePanel: () => drawer(false),
   focusIcon: (on) =>
-    setIcon($('focus'), on ? 'collapse' : 'expand', on ? '返回心脏与心电图' : '展开心电图'),
+    setIcon($('focus'), on ? 'collapse' : 'expand', on ? '返回心脏与波形' : '展开波形'),
 })
 const panelLesson = lessonPanel((ms, lead) => {
   if (lead !== undefined) trace.showKey(lead)
@@ -459,7 +459,7 @@ $('replay').onclick = () => {
   replayLabel(true)
 }
 for (const control of document.querySelectorAll(
-  '#ribbon button:not(#hemoToggle, #valveToggle),#ribbon select',
+  '#ribbon button:not(#hemoToggle, #valveToggle, #curveToggle),#ribbon select:not(#chamber)',
 )) {
   control.addEventListener(
     control.tagName === 'SELECT' ? 'change' : 'click',

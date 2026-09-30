@@ -1,0 +1,223 @@
+#app:not([data-layout='curves']) :is(#curveChoice, #pump),
+#app[data-layout='curves'] :is(.selection, .leadTitle, #measure, #volume, #bandKey) {
+  display: none;
+}
+#curveToggle[aria-pressed='false'] {
+  color: #b5d5ef;
+}
+#curveChoice select {
+  color: var(--mint);
+  border-color: #315965;
+  background: #112d3b;
+  font-weight: 600;
+}
+#app[data-layout='curves'] #tooltip {
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+}
+#app[data-layout='curves'] #waveArea {
+  --summary: clamp(236px, 22vw, 310px);
+  container: wave / size;
+}
+#app[data-layout='curves'] #plot {
+  width: calc(100% - var(--summary) - 12px);
+}
+#pump {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100%;
+  width: var(--summary);
+  padding: 0 0 0 clamp(9px, 1.1vw, 20px);
+  border-left: 1px solid #294358;
+  border-collapse: separate;
+  border-spacing: 0;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+#pump th,
+#pump td {
+  padding: 0;
+}
+#pump th {
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--muted);
+}
+#pump tr > :first-child {
+  text-align: left;
+}
+#pump thead th {
+  padding-bottom: 4px;
+}
+#pump td {
+  min-width: 47px;
+  color: #e2f0fa;
+  font-weight: 550;
+}
+#pump small {
+  font-size: 11px;
+  color: #849db3;
+}
+#pump .stroke > * {
+  border-top: 1px solid #213b4e;
+  padding-top: 3px;
+}
+#pump thead :nth-child(2),
+#pump :is(.stroke, tbody tr:last-child) td:nth-child(2) {
+  color: var(--mint);
+}
+#pump thead :nth-child(3),
+#pump :is(.stroke, tbody tr:last-child) td:nth-child(3) {
+  color: var(--late);
+}
+#pump thead th[scope]::before {
+  content: '';
+  display: inline-block;
+  width: 15px;
+  margin: 0 5px 3px 0;
+  border-top: 2px solid currentColor;
+}
+#app[data-scene='compare'] #pumpPeer::before {
+  border-top-style: dashed;
+}
+#app[data-scene='normal'] #pump tr > :nth-child(3),
+#app[data-scene='blocked'] #pump tr > :nth-child(2) {
+  display: none;
+}
+@container wave (max-height: 153px) {
+  #pump .endpoint {
+    display: none;
+  }
+}
+@container wave (min-height: 325px) {
+  #pump {
+    height: min(75%, 345px);
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 18px;
+  }
+  #pump th {
+    font-size: 13px;
+  }
+}
+/* Keep the curve entry beside the ECG layouts on compact toolbars. */
+@media (max-width: 1520px) {
+  #ribbon .leadTitle {
+    display: none;
+  }
+}
+@media (max-width: 1350px) {
+  #ribbon #electrical {
+    display: none;
+  }
+}
+@media (min-width: 776px) and (max-width: 1110px), (max-width: 365px) {
+  #curveToggle span span {
+    display: none;
+  }
+}
+@media (min-width: 776px) and (max-width: 1015px), (max-width: 435px) {
+  #app #voltage {
+    display: none;
+  }
+}
+@media (max-width: 775px) {
+  #app[data-layout='curves'] #waveArea {
+    --summary: 58px;
+  }
+  #app[data-scene='compare'][data-layout='curves'] #waveArea {
+    --summary: 75px;
+  }
+  #app[data-layout='curves'] #plot {
+    width: 100%;
+    height: calc(100% - var(--summary));
+  }
+  #pump {
+    top: auto;
+    bottom: 0;
+    width: 100%;
+    height: var(--summary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    transform: none;
+  }
+  #pump thead,
+  #pump tbody {
+    display: contents;
+  }
+  #pump tr {
+    display: grid;
+    text-align: right;
+    align-items: center;
+    grid-auto-rows: 18px;
+    grid-template-rows: 30px;
+  }
+  #pump .endpoint {
+    display: none;
+  }
+  #pump :is(th, td) {
+    padding: 0;
+    min-width: 0;
+    line-height: 1.24;
+    font-size: 12px;
+  }
+  #pump th {
+    font-size: 11px;
+  }
+  #pump thead tr th {
+    text-align: left;
+  }
+  #pump tbody tr > th {
+    text-align: right;
+  }
+  #pump small {
+    display: block;
+    font-size: 10px;
+  }
+  #pump .stroke > * {
+    padding: 0;
+    border-top: 0;
+  }
+  #pump thead th[scope]::before {
+    width: 10px;
+    margin-right: 3px;
+  }
+  #app[data-layout='curves'] #trace {
+    min-height: 0;
+  }
+  /* Keep room for both traces even when a valve or chamber table is open. */
+  #app[data-layout='curves']:not(.focused) {
+    grid-template-rows: var(--bar) minmax(165px, 1fr) clamp(250px, 34dvh, 330px) var(--controls);
+  }
+  #app[data-layout='curves']:not(.focused):is(.free, [data-scene='compare']) {
+    grid-template-rows: var(--bar) minmax(165px, 1fr) auto clamp(260px, 32dvh, 330px) var(
+        --controls
+      );
+  }
+  #app[data-layout='curves'] #layoutText {
+    display: inline;
+  }
+  #app[data-layout='curves'] #scaleText {
+    display: none;
+  }
+}
+@media (max-width: 365px) {
+  #app #curveChoice {
+    min-width: 54px;
+  }
+  #chamber {
+    padding: 0 20px 0 6px;
+  }
+  #pump thead th[scope]::before {
+    display: none;
+  }
+}
