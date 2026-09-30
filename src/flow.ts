@@ -1,12 +1,12 @@
 import type { Object3D } from 'three'
 import type { Coordinates, Drawing, Point } from './anatomy.ts'
-import type { BeatState } from './cycle.ts'
+import type { MotionState } from './cycle.ts'
+import type { ValveState } from './hemodynamics.ts'
 
 type ValveSpec = [name: string, leaflets: 2 | 3, radiusX: number, radiusY: number, rotation: number]
 interface RouteSpec {
   aperture?: ValveSpec
-  out?: boolean
-  right?: boolean
+  valveId: keyof ValveState
   pulmonaryRight?: boolean
   slot: number
   count: number
@@ -150,7 +150,7 @@ export function makeFlow(THREE: Drawing, root: Object3D, point: Point) {
   ]
   const specs: RouteSpec[] = [
     {
-      right: true,
+      valveId: 'tricuspid',
       slot: 4,
       aperture: ['三尖瓣', 3, 60, 50, -0.2],
       count: 12,
@@ -170,6 +170,7 @@ export function makeFlow(THREE: Drawing, root: Object3D, point: Point) {
       ],
     },
     {
+      valveId: 'mitral',
       slot: 4,
       aperture: ['二尖瓣', 2, 59, 48, Math.PI / 2 - 0.19],
       count: 12,
@@ -189,7 +190,7 @@ export function makeFlow(THREE: Drawing, root: Object3D, point: Point) {
       ],
     },
     {
-      out: true,
+      valveId: 'aortic',
       slot: 5,
       aperture: ['主动脉瓣', 3, 36, 35, 0.38],
       count: 16,
@@ -213,11 +214,10 @@ export function makeFlow(THREE: Drawing, root: Object3D, point: Point) {
       ],
     },
     {
-      out: true,
-      right: true,
+      valveId: 'pulmonary',
       slot: 5,
       aperture: ['肺动脉瓣', 3, 40, 38, -0.15],
-      count: 9,
+      count: 8,
       seed: 4,
       spread: 26,
       path: [
@@ -229,8 +229,7 @@ export function makeFlow(THREE: Drawing, root: Object3D, point: Point) {
       ],
     },
     {
-      out: true,
-      right: true,
+      valveId: 'pulmonary',
       slot: 5,
       count: 8,
       seed: 5,
@@ -247,7 +246,10 @@ export function makeFlow(THREE: Drawing, root: Object3D, point: Point) {
     },
   ]
   const routes = specs.map((r) => {
-    const opening = r.aperture ? valve(r.out ?? false, r.right ?? false, r.aperture) : undefined
+    const pulmonary = r.valveId === 'pulmonary'
+    const right = pulmonary || r.valveId === 'tricuspid'
+    const out = pulmonary || r.valveId === 'aortic'
+    const opening = r.aperture ? valve(out, right, r.aperture) : undefined
     const curve = new CatmullRomCurve3(
       r.path.map((p) => point(...p)),
       false,
@@ -259,21 +261,26 @@ export function makeFlow(THREE: Drawing, root: Object3D, point: Point) {
     const x = r.path.map(() => new Vector3())
     const y = r.path.map(() => new Vector3())
     const z = r.path.map(() => new Vector3())
+    // One head crosses the orifice per 5 mL, centered in each 5 mL interval.
+    // Interleave the two pulmonary branches on one transport scale.
+    const count = pulmonary ? 2 * r.count : r.count
+    const orifice = r.slot / (r.path.length - 1)
     const lanes = Array.from({ length: r.count }, (_, i) => {
+      const order = pulmonary ? 2 * i + (r.pulmonaryRight ? 1 : 0) : i
       const a = i * 2.4 + r.seed,
         d = 0.38 + (0.55 * ((i * 5 + 3) % 11)) / 10
       return {
         x: d * Math.cos(a),
         y: d * Math.sin(a),
-        offset: (i + 0.28 * Math.sin(5.1 * i + r.seed)) / r.count + r.seed * 0.37 + 1,
+        offset: 1 + orifice - (order + 0.5) / count,
         size: 0.98 + 0.17 * Math.sin(i * 5 + r.seed),
       }
     })
-    return { ...r, valve: opening, curve, x, y, z, lanes }
+    return { ...r, valve: opening, right, out, curve, x, y, z, lanes, cycleMl: 5 * count }
   })
   type Route = (typeof routes)[number]
   const orientation = new Matrix4()
-  function rig(r: Route, move: Point, s: Pick<BeatState, 'k'>, op: number) {
+  function rig(r: Route, move: Point, s: Pick<MotionState, 'k'>, op: number) {
     const p = r.curve.points
     const end = p.length - 1,
       h = r.slot
@@ -385,16 +392,17 @@ export function makeFlow(THREE: Drawing, root: Object3D, point: Point) {
   const samples = Array.from({ length: seg + 1 }, () => new Vector3()),
     v = new Vector3()
   let cursor = 0
-  function stream(r: Route, op: number, amount: number, flux: number) {
-    if (op <= 0.04 || flux <= 0) return
-    const speed = clamp(flux * 135)
-    const visibility = smooth(0.04, 0.43, op) * (0.44 + 0.56 * Math.sqrt(speed))
+  function stream(r: Route, op: number, transport: number, flow: number) {
+    // Only brightness and tail length saturate at 500 mL/s. Position is an
+    // absolute function of transported mL, including when seeking in reverse.
+    const speed = clamp(flow / 500)
+    const visibility = Math.sqrt(op) * (0.32 + 0.68 * Math.sqrt(speed))
     const n = r.path.length - 1
-    const advance = amount * (r.out ? 1.05 : 1.26)
+    const advance = transport / r.cycleMl
     for (const lane of r.lanes) {
       const u = (lane.offset + advance) % 1
       const alpha = visibility * smooth(0, 0.115, u) * (1 - smooth(0.88, 1, u))
-      if (alpha < 0.005) continue
+      if (alpha <= 0) continue
       const tail = Math.min(u, (r.out ? 0.023 : 0.028) + speed * 0.046)
       for (let i = 0; i <= seg; i++) {
         const t = u - tail * (1 - i / seg)
@@ -427,16 +435,15 @@ export function makeFlow(THREE: Drawing, root: Object3D, point: Point) {
       }
     }
   }
-  function update(s: BeatState, move: Point) {
+  function update(s: MotionState, move: Point, state: ValveState) {
     cursor = 0
     for (const r of routes) {
       const side = r.right && s.rv ? s.rv : s
-      const op = r.out ? side.sl : side.av
-      const flow = r.out ? side.oflux : side.iflux
-      const show = blood.visible && op > 0.04 && flow > 0
+      const { opening, flow, transport } = state[r.valveId]
+      const show = blood.visible && opening > 0 && flow > 0
       if (!show && !(valves.visible && r.valve)) continue
-      rig(r, move, side, op)
-      if (show) stream(r, op, r.out ? side.fo : side.fi, flow)
+      rig(r, move, side, opening)
+      if (show) stream(r, opening, transport, flow)
     }
     marks.visible = cursor > 0
     particles.setDrawRange(0, (cursor / verts) * (seg + 1) * 6)

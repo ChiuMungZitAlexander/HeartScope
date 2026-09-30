@@ -9,9 +9,10 @@ import {
   sideDetail,
   replayAt,
 } from '../src/comparison.ts'
-import { conduction, presets } from '../src/conduction.ts'
+import { conduction, freeExperiment, presets } from '../src/conduction.ts'
 import { sampleAt } from '../src/signal.ts'
-import { rhythm } from '../src/rhythm.ts'
+import { rhythm, type Rhythm } from '../src/rhythm.ts'
+import { valveState } from '../src/hemodynamics.ts'
 import { near } from './near.ts'
 
 test('Waveform landmarks distinguish terminal R′, wide R, negative QS and delayed onset', () => {
@@ -107,17 +108,52 @@ for (const condition of ['rbbb', 'lbbb', 'avb'] as const) {
     }
   })
 }
-test('Phase descriptions track the ventricle ejecting first in each bundle block', () => {
+function at(clock: Rhythm, ms: number) {
+  return sideDetail(clock.state(ms), clock.condition, valveState(clock, ms))
+}
+
+test('Even with synchronous activation, valve pressure crossings set mechanical phases', () => {
+  const c = rhythm()
+  assert.equal(at(c, 213).phase, 3)
+  assert.equal(at(c, 223).detail?.[0], '右室开始射血')
+  assert.equal(at(c, 223).concurrent, 3)
+  assert.equal(at(c, 235).phase, 4)
+  assert.equal(at(c, 475).detail?.[0], '左室等容舒张')
+  assert.equal(at(c, 485).phase, 5)
+  assert.equal(at(c, 540).detail?.[0], '右室开始充盈')
+  assert.equal(at(c, 550).phase, 6)
+})
+
+test('Phase descriptions follow the valves for each bundle block at all rates', () => {
   for (const bpm of [60, 75, 100]) {
     const clock = rhythm(bpm)
     for (const condition of ['rbbb', 'lbbb'] as const) {
       const c = conduction(clock, condition)
-      const detail = (t: number) => sideDetail(c.state(clock.fromRef(t)), condition)?.[0]
       const first = condition === 'lbbb' ? '右' : '左'
-      assert.equal(detail(265), first + '室开始射血')
-      assert.equal(detail(300), undefined)
-      assert.equal(detail(500), first + '室等容舒张')
-      assert.equal(detail(570), first + '室开始充盈')
+      const titles = new Set<string>()
+      for (let ms = 0; ms < c.rr; ms++) {
+        const { phase, detail, concurrent } = at(c, ms)
+        const { mitral, tricuspid, aortic, pulmonary } = valveState(c, ms)
+        if (detail) titles.add(detail[0])
+        const outlets = Number(aortic.flow > 0) + Number(pulmonary.flow > 0)
+        assert.equal(phase === 4 || concurrent === 4, outlets > 0)
+        if (outlets === 1) assert.ok(detail)
+        if (concurrent === undefined && (phase === 3 || phase === 5)) {
+          assert.equal(mitral.flow + tricuspid.flow + aortic.flow + pulmonary.flow, 0)
+        }
+      }
+      for (const title of ['室开始射血', '室等容舒张', '室开始充盈'])
+        assert.ok(titles.has(first + title), bpm + ' ' + condition + ' ' + title)
     }
   }
+})
+
+test('Atrial relaxation can stop inflow before a delayed ventricle starts contracting', () => {
+  const delayed = conduction(rhythm(60), 'avb', 240)
+  assert.equal(at(delayed, 250).phase, 2)
+  assert.doesNotMatch(at(delayed, 225).detail?.[0] ?? '', /等容舒张|等容收缩/)
+  const split = freeExperiment(rhythm(60), { block: 'rightBundle', nodeDelayMs: { av: 0 } })
+  assert.equal(at(split, 178.5).phase, 4)
+  assert.equal(at(split, 178.5).concurrent, 6)
+  assert.match(at(split, 178.5).detail![1], /三尖瓣/)
 })

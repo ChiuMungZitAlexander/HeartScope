@@ -255,12 +255,7 @@ function frame(now: number) {
       pane.labels(project, opts, view, scene === 'compare', timing, time)
     }
   }
-  if (delayed) {
-    const right = delayed.rv ?? delayed
-    updateValve('tricuspid', right.av)
-    updateValve('pulmonary', right.sl)
-    if (scene === 'compare' && !clock.free) panelLesson.draw(clock, clock.sequence ? t : ms)
-  }
+  if (scene === 'compare' && !clock.free) panelLesson.draw(clock, clock.sequence ? t : ms)
   drawHemodynamics(clock, t, scene)
   trace.draw(delayed ?? s, t, clock, playing)
   if (playing) invalidate(false)
@@ -348,10 +343,6 @@ document.onvisibilitychange = () => {
     request = 0
   } else invalidate()
 }
-function updateValve(id: 'tricuspid' | 'pulmonary', amount: number) {
-  $(id).classList.toggle('open', amount > 0)
-  setText(id, amount > 0 ? '开放' : '关闭')
-}
 function syncStatus() {
   const failed = panes.find((p) => p.canvas.clientWidth && (!p.model || p.lost))
   $('loading').hidden = !failed
@@ -375,8 +366,6 @@ function setScene(next: Scene) {
   document
     .querySelectorAll<HTMLButtonElement>('button[data-scene]')
     .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scene === scene)))
-  setText('avName', scene === 'normal' ? '房室瓣' : '二尖瓣')
-  setText('slName', scene === 'normal' ? '半月瓣' : '主动脉瓣')
   $('interval').disabled = scene === 'normal'
   if (!clock.free) panelLesson.configure(clock)
   trace.setScene(scene, clock)
@@ -444,7 +433,9 @@ $('replay').onclick = () => {
   tour = 0
   replayLabel(true)
 }
-for (const control of document.querySelectorAll('#ribbon button:not(#hemoToggle),#ribbon select')) {
+for (const control of document.querySelectorAll(
+  '#ribbon button:not(#hemoToggle, #valveToggle),#ribbon select',
+)) {
   control.addEventListener(
     control.tagName === 'SELECT' ? 'change' : 'click',
     () => {

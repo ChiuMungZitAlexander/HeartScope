@@ -5,6 +5,19 @@
   height: max(100dvh, calc(610px + var(--readouts)));
   overflow-y: auto;
 }
+#app:has(> #hemodynamics.valves:not([hidden])) {
+  --readouts: 86px;
+}
+#hemodynamics:not(.valves) .opening {
+  display: none;
+}
+#hemodynamics.valves td.open {
+  color: var(--ink);
+}
+#hemodynamics .opening td {
+  color: #b4c9df;
+  font-size: 12px;
+}
 #hemodynamics {
   grid-area: transport;
   height: var(--readouts);
@@ -57,6 +70,14 @@
   font-size: 11px;
   color: var(--dim);
 }
+/* Keep the readout controls identifiable on touch screens, even in the narrow ECG pane. */
+#app #chartOptions :is(#hemoToggle, #valveToggle) span {
+  display: inline;
+}
+#app[data-layout='list']:not(.focused) #chartOptions :is(#hemoToggle, #valveToggle) {
+  font-size: 12px;
+  padding-inline: 4px;
+}
 @media (min-width: 931px) and (min-height: 661px) {
   #app:has(> #hemodynamics:not([hidden])) #lesson {
     --space: clamp(5px, calc(5dvh - 39px), 20px);
@@ -64,23 +85,47 @@
     --barH: clamp(21px, calc(3.1dvh - 4px), 35px);
   }
 }
-@media (max-width: 1360px) {
+@media (max-width: 1460px) {
   #layouts button svg {
     display: none;
   }
 }
-@media (max-width: 1240px) {
+@media (max-width: 1380px) {
   #ribbon .leadTitle {
+    display: none;
+  }
+}
+@media (max-width: 1270px) {
+  #chartOptions :is(#volume, #measure) span {
+    display: none;
+  }
+}
+@media (min-width: 776px) and (max-width: 1280px) {
+  #app[data-layout='list']:not(.focused) #chartOptions :is(#hemoToggle, #valveToggle) svg {
+    display: none;
+  }
+}
+@media (max-width: 1090px) {
+  #chartOptions :is(#hemoToggle, #valveToggle) {
+    font-size: 12px;
+    padding-inline: 5px;
+  }
+}
+@media (min-width: 776px) and (max-width: 1090px) {
+  #chartOptions :is(#hemoToggle, #valveToggle) svg {
     display: none;
   }
 }
 @media (min-width: 776px) and (max-width: 860px) {
   #layouts button {
     font-size: 12px;
-    padding-inline: 6px;
+    padding-inline: 5px;
+  }
+  #chartOptions {
+    gap: 3px;
   }
 }
-@media (min-width: 776px) and (max-width: 1030px) {
+@media (min-width: 776px) and (max-width: 1190px) {
   #app[data-layout='list']:not(.focused) #trace {
     grid-template-rows: 78px minmax(0, 1fr) 29px;
   }
@@ -110,20 +155,16 @@
   }
 }
 @media (max-width: 775px) {
-  #app #chartOptions #hemoToggle span {
-    display: inline;
-  }
-  #chartOptions #hemoToggle {
-    font-size: 12px;
-    padding-inline: 5px;
-  }
   #app[data-layout='list']:not(.focused):not(.free):has(> #hemodynamics:not([hidden])) {
-    grid-template-rows: var(--bar) minmax(190px, 1fr) clamp(305px, 38dvh, 415px) var(--controls);
+    grid-template-rows: var(--bar) minmax(165px, 1fr) clamp(280px, 36dvh, 415px) var(--controls);
   }
 }
 @media (max-width: 640px) {
   #app[data-scene='compare']:has(> #hemodynamics:not([hidden])) {
     --readouts: 112px;
+  }
+  #app[data-scene='compare']:has(> #hemodynamics.valves:not([hidden])) {
+    --readouts: 144px;
   }
   #hemodynamics {
     flex-direction: column;
@@ -144,15 +185,21 @@
     ) {
     --deck: clamp(190px, calc(40dvh - 136px), 270px);
   }
+  #app[data-scene='compare']:has(> #hemodynamics.valves:not([hidden])) #lesson {
+    min-height: 102px;
+    padding-block: 4px;
+  }
 }
-@media (max-width: 416px) {
+@media (max-width: 500px) {
   #chartOptions button#measure span,
-  #chartOptions #hemoToggle svg {
+  #chartOptions :is(#hemoToggle, #valveToggle) svg {
     display: none;
   }
   #chartOptions {
     gap: 2px;
   }
+}
+@media (max-width: 500px), (min-width: 776px) and (max-width: 860px) {
   #chartOptions .choice select {
     padding-inline: 6px 20px;
   }
@@ -160,7 +207,22 @@
     right: 8px;
   }
 }
+@media (max-width: 384px), (min-width: 776px) and (max-width: 930px) {
+  #app #chartOptions :is(#hemoToggle, #valveToggle) span span {
+    display: none;
+  }
+}
 @media (max-width: 365px) {
+  #app #chartOptions button {
+    min-width: 24px;
+    padding-inline: 3px;
+  }
+  #hemodynamics th:first-child {
+    width: 76px;
+  }
+  #hemodynamics th {
+    font-size: 11px;
+  }
   #layouts button {
     font-size: 11px;
     padding-inline: 3px;

@@ -1,5 +1,6 @@
 import type { ComparisonClock } from './conduction.ts'
 import { phases } from './cycle.ts'
+import { valveState } from './hemodynamics.ts'
 import { LEADS, QRS_START, NORMAL_END, BUNDLE_END, PVC_QRS_MS, FLUTTER_PERIOD } from './leads.ts'
 import {
   traceBoxes,
@@ -44,7 +45,7 @@ export function beatWindow(clock: Rhythm) {
 export function concurrentPhase(clock: ComparisonClock, phase: number, frame?: SequenceFrame) {
   const { condition } = clock
   if (!frame || condition === 'af' || condition === 'afl') return -1
-  if (phase < 2) return condition === 'vt' ? 6 : -1
+  if (phase < 2) return -1
   const source =
     isSinusRate(condition) || condition === 'vt' ? frame.activation : clock.baseline.activation
   if (frame.atrialMs >= source.qrsStart) return -1
@@ -133,7 +134,7 @@ export function timeline(api: TimelineControls) {
     span = 800,
     start = 0,
     hold: number | null = null,
-    lastPhase = -1,
+    lastPhase = '',
     dirty = true
   let measure = false,
     caliper: Caliper | null = null,
@@ -286,7 +287,7 @@ export function timeline(api: TimelineControls) {
     text('bandKey', highlight.legend)
     text('featureKey', highlight.button)
     $('featureKey').title = highlight.title
-    lastPhase = -1
+    lastPhase = ''
     drag = tap = null
     if (!clock.sequence) stopTitles(0)
     $('rr').textContent = String(Math.round(displaySpan))
@@ -310,41 +311,37 @@ export function timeline(api: TimelineControls) {
   function detail(s: BeatState, time: number) {
     const timing = scene === 'normal' ? clock.baseline : clock
     const { p, f, baseline, qrs, t, feature, cue, frame } = activity(time)
-    const phase = timing.condition === 'lbbb' && s.rv ? s.rv.phase : s.phase
+    const gates = valveState(timing, time)
+    const { phase, concurrent, detail } = sideDetail(s, timing.condition, gates)
     const vt = timing.condition === 'vt'
     const other = concurrentPhase(clock, phase, frame)
     const ectopic = frame?.atrialEctopic ? 1 : frame?.ventricularEctopic ? 2 : 0
-    const phaseKey = s.phase * 10 + (s.rv?.phase ?? 0) + 100 * (other + 1) + 1000 * ectopic
+    const phaseKey = [phase, concurrent, detail?.[0], other, ectopic].join('/')
     if (lastPhase !== phaseKey) {
       lastPhase = phaseKey
-      const [, title, detail] = phases[phase]
-      const [name, description] = sideDetail(s, timing.condition) ?? [title, detail]
+      const [name, description] = detail ?? [phases[phase][1], phases[phase][2]]
       let explain = description
       if (phase === 0 && frame?.atrialEctopic)
         explain = '本例由心房低位的异位灶提前发出激动，形成 P′ 波。'
-      if (vt && phase < 2) explain = '本例窦房结独立驱动心房，心室按更快的节律激动。'
+      if (vt && (phase === 0 || phase === 1))
+        explain = '本例窦房结独立驱动心房，心室按更快的节律激动。'
       if (phase === 2 && frame?.ventricularEctopic)
         explain = vt
           ? '本例由右心室连续发出激动，形成形态相似的宽 QRS 波群。'
           : '本例由右心室提前发出激动，形成宽大的 QRS 波群。'
-      if (other === 6) explain += '此时心室正在充盈。'
+      if (phase < 2 && concurrent === 6) explain += '此时心室正在充盈。'
       else if (other >= 0) {
-        const concurrent = other === 0 && frame?.atrialEctopic ? '心房异位激动' : phases[other][1]
-        explain += '此时也有' + concurrent + '。'
+        const atrial = other === 0 && frame?.atrialEctopic ? '心房异位激动' : phases[other][1]
+        explain += '此时也有' + atrial + '。'
       }
       text('phase', name)
       text('explain', explain)
       $('miniPhaseText').textContent = name
       stops.forEach((b, i) => {
-        const active = i === phase || i === other
+        const active = i === phase || i === concurrent || i === other
         b.classList.toggle('current', active)
         b.setAttribute('aria-current', active ? 'step' : 'false')
       })
-    }
-    for (const id of ['av', 'sl'] as const) {
-      const open = s[id] > 0
-      $(id).classList.toggle('open', open)
-      text(id, open ? '开放' : '关闭')
     }
     if (clock.sequence) stopTitles(time)
     const waves: Record<string, boolean> = {

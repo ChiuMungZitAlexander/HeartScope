@@ -3,11 +3,13 @@ import assert from 'node:assert/strict'
 import * as THREE from 'three'
 import { beat, deform, withRightDelay } from '../src/cycle.ts'
 import { rhythm } from '../src/rhythm.ts'
+import { conduction } from '../src/conduction.ts'
+import { valveState } from '../src/hemodynamics.ts'
 import { makeFlow } from '../src/flow.ts'
 import { near } from './near.ts'
 import { assertShaderMesh, point } from './three.ts'
 
-test('Delayed right ventricular motion preserves atrial state, left ventricular volume and fluid balance', () => {
+test('Delayed wall motion preserves the atrial and left ventricular reference geometry', () => {
   for (let bpm = 60; bpm <= 100; bpm++) {
     const clock = rhythm(bpm)
     const rv = (ms: number) => withRightDelay(clock.state(ms), clock).rv
@@ -52,21 +54,23 @@ test('The right ventricle lags by 30 real milliseconds at every rate and rejoins
 })
 
 test('Valve opening, particle direction and deformation follow the relevant chamber', () => {
+  const clock = conduction(rhythm(), 'rbbb')
   const flow = makeFlow(THREE, new THREE.Group(), point)
   const marks = flow.blood.children[0]
   assertShaderMesh(marks)
   const g = marks.geometry
   assert.ok(g.index)
+  // RBBB separates left and right pressure crossings at both ejection and filling.
   // Shader opacity is positive on the right and negative on the left.
   const phases = [
     [200, [1]],
-    [220, []],
-    [245, [-1]],
-    [265, [-1]],
+    [226, []],
+    [240, [-1]],
+    [265, [-1, 1]],
     [300, [-1, 1]],
-    [507, [1]],
-    [550, []],
-    [580, [-1]],
+    [490, [1]],
+    [523, []],
+    [555, [-1]],
     [620, [-1, 1]],
   ] as const
   for (const [t, expected] of phases) {
@@ -74,12 +78,13 @@ test('Valve opening, particle direction and deformation follow the relevant cham
       s = withRightDelay(normal)
     assert.deepEqual(s, withRightDelay(normal, rhythm(75)))
     const move = (x: number, y: number, z: number, type = 0) => point(...deform(x, y, z, type, s))
-    flow.update(s, move)
+    const state = valveState(clock, t)
+    flow.update(s, move, state)
     const aperture: Record<string, number> = {
-      三尖瓣: s.rv.av,
-      肺动脉瓣: s.rv.sl,
-      二尖瓣: s.av,
-      主动脉瓣: s.sl,
+      三尖瓣: state.tricuspid.opening,
+      肺动脉瓣: state.pulmonary.opening,
+      二尖瓣: state.mitral.opening,
+      主动脉瓣: state.aortic.opening,
     }
     for (const valve of flow.valves.children) {
       assertShaderMesh(valve)

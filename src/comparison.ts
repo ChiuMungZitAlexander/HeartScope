@@ -4,6 +4,7 @@ import { layoutBoxes, type GridLayout } from './signal.ts'
 import type { ComparisonClock, Condition, GuidedClock, Example } from './conduction.ts'
 import { isArrhythmia, isPremature, isSinusRate, type SequenceClock } from './sequence.ts'
 import type { BeatState } from './cycle.ts'
+import { ventricularTiming, type ValveState } from './hemodynamics.ts'
 import {
   QRS_START,
   NORMAL_END,
@@ -474,7 +475,7 @@ export function comparisonMoment(ms: number, clock: GuidedClock): Explanation {
         '激动到达心室',
         '阻滞侧的激动也沿左右束支下传。本例每个 P 波后都有一个 QRS，时限仍为 85 ms。',
       ]
-    if (ref < 339) return ['心室射血', '阻滞侧两个心室一起收缩，开始射血的时间比正常侧晚。']
+    if (ref < 339) return ['心室收缩', '阻滞侧心室收缩较晚。打开「跨瓣血流」对照两侧射血的时间。']
     if (ref < 512)
       return [
         '心室复极',
@@ -558,7 +559,7 @@ export function comparisonMoment(ms: number, clock: GuidedClock): Explanation {
     ]
   return [
     '心室充盈',
-    `左右心室都能充盈。${slow}束支阻滞改变${slow}室激动的路径和时间，${slow}室仍会收缩和泵血。`,
+    `观察两侧房室瓣的开放顺序。${slow}束支阻滞改变${slow}室激动的路径和时间，${slow}室仍会收缩和泵血。`,
   ]
 }
 
@@ -585,34 +586,79 @@ export function feature(
   return undefined
 }
 
-// The transport follows the earlier ventricle. Avoid describing bilateral
-// ejection while the two outflow valves disagree.
-export function sideDetail(s: BeatState, condition: Condition): Explanation | null {
-  if (!s.rv || !hasBundleBlock(condition)) return null
-  const left = condition === 'lbbb'
-  const [fast, slow] = left ? [s.rv, s] : [s, s.rv]
-  const [first, last, inlet, otherInlet, outlet, otherOutlet] = left
-    ? ['右', '左', '三尖瓣', '二尖瓣', '肺动脉瓣', '主动脉瓣']
-    : ['左', '右', '二尖瓣', '三尖瓣', '主动脉瓣', '肺动脉瓣']
-  if (fast.phase === 2) return ['心室激动', `${first}束支继续下传，激动经室间隔心肌传向${last}室。`]
-  if (fast.phase === 3 && slow.phase < 3)
-    return [
-      first + '室等容收缩',
-      `${inlet}已经关闭，${otherInlet}仍在关闭过程中。两个心室都还没有射血。`,
-    ]
-  if (fast.phase === 4 && slow.phase === 3)
-    return [
+interface PhaseDetail {
+  phase: number
+  concurrent?: number
+  leading?: 'lv' | 'rv'
+  detail?: Explanation
+}
+
+// Flow sets the mechanical phase on each side. Only the two closed-valve
+// phases need the rising vs falling part of that ventricle's elastance.
+export function sideDetail(s: BeatState, condition: Condition, gates: ValveState): PhaseDetail {
+  function mechanical(t: number, inlet: number, outlet: number) {
+    if (outlet > 0) return 4
+    if (inlet > 0) return 6
+    const { onset, peak, end } = ventricularTiming
+    // After a long PR or a dropped beat both valves may be closed while
+    // elastance is still at rest. There is no isovolumic pressure rise yet.
+    if (t < onset || t >= end) return -1
+    return t < peak ? 3 : 5
+  }
+  const rv = s.rv ?? s
+  const left = mechanical(s.t, gates.mitral.flow, gates.aortic.flow)
+  const right = mechanical(rv.t, gates.tricuspid.flow, gates.pulmonary.flow)
+  const active = condition === 'lbbb' ? rv : s
+  if ((left === 6 || left < 0) && (right === 6 || right < 0) && active.phase < 3) {
+    if (s.rv && active.phase === 2) {
+      const [first, last] = condition === 'lbbb' ? ['右', '左'] : ['左', '右']
+      return {
+        phase: 2,
+        detail: ['心室激动', `${first}束支继续下传，激动经室间隔心肌传向${last}室。`],
+      }
+    }
+    if (left === 6 && right === 6 && active.phase < 2) return { phase: active.phase, concurrent: 6 }
+    return { phase: active.phase }
+  }
+  if (left === right) {
+    if (left < 0)
+      return { phase: -1, detail: ['充盈暂停', '房室瓣已关闭，心室尚未开始下一次收缩。'] }
+    return { phase: left }
+  }
+  // Order the cyclic transitions 6 → 3 → 4 → 5 → 6 by observed valve
+  // events, even when electrical activation was synchronous.
+  const leftFirst = right < 0 || left === right + 1 || ((left === 3 || left === 4) && right === 6)
+  const leading = leftFirst ? 'lv' : 'rv'
+  const [phase, concurrent] = leftFirst ? [left, right] : [right, left]
+  const [first, last, inlet, otherInlet, outlet, otherOutlet] = leftFirst
+    ? ['左', '右', '二尖瓣', '三尖瓣', '主动脉瓣', '肺动脉瓣']
+    : ['右', '左', '三尖瓣', '二尖瓣', '肺动脉瓣', '主动脉瓣']
+  let detail: Explanation
+  if (concurrent < 0) {
+    const action = ['等容收缩', '射血', '等容舒张', '充盈'][phase - 3]
+    return {
+      phase,
+      leading,
+      detail: [first + '室' + action, `${first}室正在${action}，${last}室充盈暂停。`],
+    }
+  }
+  if (phase === 4 && concurrent === 6)
+    detail = [first + '室开始射血', `${outlet}已经开放，${last}室仍有血液经${otherInlet}流入。`]
+  else if (phase === 3)
+    detail = [first + '室等容收缩', `${inlet}已经关闭，${last}室仍有血液经${otherInlet}流入。`]
+  else if (phase === 4)
+    detail = [
       first + '室开始射血',
       `${outlet}开始开放。${last}室仍在等容收缩，${otherOutlet}尚未开放。`,
     ]
-  if (fast.phase === 5 && slow.phase === 4)
-    return [first + '室等容舒张', `${first}室已结束射血，${last}室仍在射血。`]
-  if (fast.phase === 6 && slow.phase === 5)
-    return [
+  else if (phase === 5)
+    detail = [first + '室等容舒张', `${outlet}已关闭，${last}室仍通过${otherOutlet}射血。`]
+  else
+    detail = [
       first + '室开始充盈',
       `${inlet}开始开放，${last}室仍在等容舒张，${otherInlet}尚未开放。`,
     ]
-  return null
+  return { phase, concurrent, leading, detail }
 }
 
 export const REPLAY_SPEED = 0.1

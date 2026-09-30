@@ -40,6 +40,11 @@ export function setText(id: string, value: string) {
   if (element.textContent !== value) element.textContent = value
 }
 
+// Reserve a displayed zero for zero flow or pressure loss.
+export function formatTenth(value: number) {
+  return value > 0 && value < 0.05 ? '<0.1' : value.toFixed(1)
+}
+
 export function context2d(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('2D canvas is unavailable')

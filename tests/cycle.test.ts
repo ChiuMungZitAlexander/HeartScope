@@ -7,6 +7,8 @@ import { voltages } from '../src/leads.ts'
 import { beat, deform } from '../src/cycle.ts'
 import { makeElectric } from '../src/electric.ts'
 import { makeFlow } from '../src/flow.ts'
+import { valveState } from '../src/hemodynamics.ts'
+import { rhythm } from '../src/rhythm.ts'
 import { assertShaderMesh, point } from './three.ts'
 import { near } from './near.ts'
 
@@ -24,7 +26,7 @@ test('All model layers have indexed triangles and matching per-vertex data', () 
   }
 })
 
-test('Normal beat conserves volume and keeps closed valves still over 80,000 samples', () => {
+test('The reference wall motion conserves relative cavity volume over 80,000 samples', () => {
   let fill = 0,
     eject = 0,
     iso = 0
@@ -52,6 +54,7 @@ test('Normal beat conserves volume and keeps closed valves still over 80,000 sam
 })
 
 test('All four valves, particle draw ranges and conduction geometry stay in sync across 3,200 frames', () => {
+  const clock = rhythm()
   const root = new T.Group()
   const f = makeFlow(T, root, point),
     e = makeElectric(T, root, point)
@@ -63,19 +66,26 @@ test('All four valves, particle draw ranges and conduction geometry stay in sync
     const s = beat(i / 4)
     const move = (x: number, y: number, z: number, k = 0) => point(...deform(x, y, z, k, s))
     e.update(s, move)
-    f.update(s, move)
+    const state = valveState(clock, i / 4)
+    f.update(s, move, state)
+    const aperture: Record<string, number> = {
+      三尖瓣: state.tricuspid.opening,
+      二尖瓣: state.mitral.opening,
+      肺动脉瓣: state.pulmonary.opening,
+      主动脉瓣: state.aortic.opening,
+    }
     for (const valve of f.valves.children) {
       assertShaderMesh(valve)
-      const inlet = ['三尖瓣', '二尖瓣'].includes(valve.name)
-      assert.equal(valve.material.uniforms.aperture.value, inlet ? s.av : s.sl)
+      assert.equal(valve.material.uniforms.aperture.value, aperture[valve.name])
       assert(valve.position.toArray().every(Number.isFinite))
     }
     if (particles.visible) {
-      assert((s.oflux > 0 && s.sl > 0) || (s.iflux > 0 && s.av > 0))
+      assert(Object.values(state).some((v) => v.flow > 0 && v.opening > 0))
       assert(particles.geometry.drawRange.count > 0)
       active++
     }
-    if (!s.av && !s.sl) assert(!particles.visible && particles.geometry.drawRange.count === 0)
+    if (Object.values(state).every((v) => v.flow === 0))
+      assert(!particles.visible && particles.geometry.drawRange.count === 0)
     if (i % 4 === 0)
       root.traverse((m) => {
         if ('geometry' in m && m.geometry instanceof T.BufferGeometry) {

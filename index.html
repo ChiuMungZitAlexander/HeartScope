@@ -325,14 +325,12 @@
           </div>
           <p id="explain"></p>
           <div class="gates">
-            <div title="二尖瓣与三尖瓣"><span id="avName">房室瓣</span><b id="av">关闭</b></div>
-            <div title="主动脉瓣与肺动脉瓣">
-              <span id="slName">半月瓣</span><b id="sl" class="open">开放</b>
-            </div>
+            <div title="左房 → 左室"><span>二尖瓣</span><b id="av"></b></div>
+            <div title="左室 → 主动脉"><span>主动脉瓣</span><b id="sl"></b></div>
           </div>
           <div id="rightGates" class="gates">
-            <div><span>三尖瓣</span><b id="tricuspid"></b></div>
-            <div><span>肺动脉瓣</span><b id="pulmonary"></b></div>
+            <div title="右房 → 右室"><span>三尖瓣</span><b id="tricuspid"></b></div>
+            <div title="右室 → 肺动脉"><span>肺动脉瓣</span><b id="pulmonary"></b></div>
           </div>
         </section>
         <section id="layers">
@@ -411,7 +409,17 @@
               aria-pressed="false"
               title="显示或隐藏四腔压力与容积的模拟值"
             >
-              <span>四腔读数</span>
+              <span>四腔<span>读数</span></span>
+            </button>
+            <button
+              id="valveToggle"
+              data-icon="valves"
+              aria-controls="hemodynamics"
+              aria-label="跨瓣血流"
+              aria-pressed="false"
+              title="显示或隐藏四个瓣膜的压差、流量和开度"
+            >
+              <span><span>跨瓣</span>血流</span>
             </button>
             <button id="volume" aria-pressed="false" title="在选中导联上叠加相对左室容积">
               <svg viewBox="0 0 24 24"><path d="M3 3v18h18M6 15c6 0 4-9 9-9s1 7 6 7" /></svg
@@ -460,27 +468,36 @@
           <span id="tip">双击波形放大</span>
         </div>
       </section>
-      <section id="hemodynamics" aria-label="四腔压力与容积教学模拟" hidden>
+      <section id="hemodynamics" aria-label="血流动力学教学模拟" hidden>
         <table aria-labelledby="hemoSide">
           <thead>
             <tr>
               <th><strong id="hemoSide">正常</strong> · 模拟</th>
-              <th scope="col">左房</th>
-              <th scope="col">左室</th>
-              <th scope="col">右房</th>
-              <th scope="col">右室</th>
+              <th scope="col" data-valve="二尖瓣">左房</th>
+              <th scope="col" data-valve="主动脉瓣">左室</th>
+              <th scope="col" data-valve="三尖瓣">右房</th>
+              <th scope="col" data-valve="肺动脉瓣">右室</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <th scope="row">压力 <small>mmHg</small></th>
+              <th scope="row"><span data-valve="压差">压力</span> <small>mmHg</small></th>
               <td></td>
               <td></td>
               <td></td>
               <td></td>
             </tr>
             <tr>
-              <th scope="row">容积 <small>mL</small></th>
+              <th scope="row">
+                <span data-valve="流量">容积</span> <small data-valve="mL/s">mL</small>
+              </th>
+              <td></td>
+              <td></td>
+              <td></td>
+              <td></td>
+            </tr>
+            <tr class="opening">
+              <th scope="row">开度 <small>%</small></th>
               <td></td>
               <td></td>
               <td></td>
@@ -669,12 +686,18 @@
         电压单位为
         mV。蓝色虚线与「四腔读数」中的左室容积来自同一模型，使用独立的归一化刻度。对照时双行分别显示各侧容积，波形叠加时只画正常侧容积。图形随窗口自适应，不能用实体尺量取毫米数。
       </p>
-      <h3>四腔读数</h3>
+      <h3>四腔读数与跨瓣血流</h3>
       <p>
         点击心电图上方的「四腔读数」，在播放栏上方查看同一时刻四个心腔的模拟压力（mmHg）和容积（mL）。同步对照时，青色为正常侧，橙色为示例或实验侧。点击「等容收缩」，再单步前进，观察心室压力和容积怎样变化。
       </p>
       <p>
-        读数来自简化的循环模型，仅供教学。心肌形变、瓣叶和血流粒子仍按预设时序运动，粒子数量不表示实际流量。
+        点「跨瓣血流」切换到四个瓣膜的模拟读数。压差（mmHg）按血流方向用上游压力减去下游压力。正压差使瓣膜开放，压差为零或负值时关闭。开度为
+        0% 表示关闭，100% 表示完全开放。流量（mL/s）为当前的正向流量。再次点击已选按钮可收起读数。
+      </p>
+      <p>
+        切到「心室射血」，观察主动脉瓣和肺动脉瓣的流量，再切到「心室充盈」，看二尖瓣和三尖瓣的变化。每次瓣膜开放后，第一个粒子在累计通过
+        2.5 mL 时穿过瓣口，此后每 5 mL
+        一个。肺动脉两支交替计数。瞬时流量请看表格。模型仅供教学，未模拟瓣膜反流。
       </p>
       <h3>颜色与图层</h3>
       <ul>
@@ -700,7 +723,7 @@
       </p>
       <p>
         12
-        导联来自参数化合成波形，肢体导联按电压关系推导。没有使用患者记录或三维躯干电场求解。相对左室容积、心肌形变、传导路径、瓣叶及流线均为教学示意。完全性束支阻滞示例中，受影响心室的机械延迟单独假设为
+        导联来自参数化合成波形，肢体导联按电压关系推导。没有使用患者记录或三维躯干电场求解。压力、容积、流量、心肌形变、传导路径、瓣叶及流线均为教学示意。完全性束支阻滞示例中，受影响心室的机械延迟单独假设为
         30 ms。粒子只显示跨瓣血流。滑杆数值不能表示疾病严重程度。未经临床验证，不能用于诊断。
       </p>
       <p>

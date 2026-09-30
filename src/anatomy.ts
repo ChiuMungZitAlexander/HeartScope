@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { makeFlow } from './flow.ts'
+import { valveState } from './hemodynamics.ts'
 import {
   AF_COUNT,
   AF_SCALE,
@@ -429,12 +430,7 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
     renderer.render(flat, camera)
     flow.valves.visible = opts.valves
     flow.blood.visible = opts.blood
-    if (opts.blood || opts.valves) {
-      const fixed = opts.motion
-        ? state
-        : { ...state, k: 0, rv: state.rv ? { ...state.rv, k: 0 } : undefined }
-      flow.update(fixed, move)
-    }
+    if (opts.blood || opts.valves) flow.update(shape, move, valveState(clock, ms))
     renderer.render(overlay, camera)
     return (coords) => {
       const p = move(...coords)

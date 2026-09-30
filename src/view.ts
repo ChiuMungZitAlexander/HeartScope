@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { phases } from './cycle.ts'
 import {
   AF_SITE,
   AV_NODE,
@@ -296,11 +297,13 @@ export function landmarks(clock: Rhythm, time = 0) {
         paths.leftPurkinje ? ventricularOrigin + along(paths.leftPurkinje, 0.25) : lateTime(LBBB_R),
       ],
     )
+  const ejection = mechanical(phases[4][3])
+  const filling = mechanical(phases[6][3])
   const valves: Annotation[] = [
-    ['三尖瓣', 'TV', [518, 540, -56, 1], 0, mechanical(622)],
-    ['二尖瓣', 'MV', [815, 516, -86, 2], 1, mechanical(622)],
-    ['肺动脉瓣', 'PV', [648, 552, 244, 3], 0, mechanical(324)],
-    ['主动脉瓣', 'AV', [688, 506, 78, 3], 1, mechanical(324)],
+    ['三尖瓣', 'TV', [518, 540, -56, 1], 0, filling],
+    ['二尖瓣', 'MV', [815, 516, -86, 2], 1, filling],
+    ['肺动脉瓣', 'PV', [648, 552, 244, 3], 0, ejection],
+    ['主动脉瓣', 'AV', [688, 506, 78, 3], 1, ejection],
   ]
   const avBlocked = condition === 'complete' || (frame?.dropped && condition === 'mobitz1')
   function atrialLabel(): Annotation {

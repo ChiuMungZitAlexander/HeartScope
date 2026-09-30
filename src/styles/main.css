@@ -1672,7 +1672,7 @@ select:focus-visible {
 #panel #dynamics .layer:last-child {
   margin-bottom: 2px;
 }
-@media (max-height: 890px) and (min-width: 931px) {
+@media (max-height: 1000px) and (min-width: 931px) {
   :root {
     --side: clamp(280px,22vw,337px);
   }

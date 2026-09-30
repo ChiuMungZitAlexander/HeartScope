@@ -58,19 +58,17 @@
 #bandKey {
   display: none;
 }
-#app[data-scene='normal'] :is(#blocked, #rightGates, #featureKey),
+#app[data-scene='normal'] :is(#blocked, #featureKey),
 #app[data-scene='blocked'] #standard {
   display: none;
 }
-#app:not([data-scene='normal']) .gates {
+#moment .gates {
   margin-top: 5px;
+  gap: 16px;
 }
-#app:not([data-scene='normal']) .gates div {
+#moment .gates div {
   flex: 1;
   justify-content: space-between;
-}
-#app:not([data-scene='normal']) .gates {
-  gap: 16px;
 }
 #app[data-scene='blocked'] :is(#lead, #voltage) {
   color: var(--late);
@@ -428,15 +426,15 @@
 #app[data-scene='compare'] .sideCaption {
   display: block;
 }
-#app[data-scene='blocked'] #panel:not(.show) #layers {
-  --row: clamp(25px,calc((100cqh - 260px) / 8),50px);
+#app #panel:not(.show) #layers {
+  --row: clamp(25px,calc((100cqh - 277px) / 8),50px);
 }
 #app[data-scene='compare'][data-layout='list'] #hearts .pane {
   min-height: 0;
 }
-@media (max-height: 890px) and (min-width: 931px) {
-  #app[data-scene='blocked'] #panel:not(.show) #layers {
-    --row: clamp(25px,calc((100cqh - 253px) / 5),47px);
+@media (max-height: 1000px) and (min-width: 931px) {
+  #app #panel:not(.show) #layers {
+    --row: clamp(25px,calc((100cqh - 265px) / 5),47px);
   }
 }
 @media (max-width: 1200px) {

@@ -1,7 +1,7 @@
-import { hemodynamics } from '../src/hemodynamics.ts'
 import { test } from 'bun:test'
+import { hemodynamics, valveState } from '../src/hemodynamics.ts'
 import assert from 'node:assert/strict'
-import { traceHighlight } from '../src/comparison.ts'
+import { sideDetail, traceHighlight } from '../src/comparison.ts'
 import { phases } from '../src/cycle.ts'
 import { FLUTTER_PEAK, FLUTTER_PERIOD } from '../src/leads.ts'
 import { rhythm } from '../src/rhythm.ts'
@@ -126,14 +126,18 @@ test('A phase jump stays highlighted when independent atrial activity coincides 
   for (const kind of kinds) {
     const clock = sequenceClock(rhythm(85), kind)
     const { sequence } = clock
-    for (const wave of sequence.group(0)) {
+    for (const wave of sequence.events(0, sequence.period)) {
       for (const [i, phase] of phases.entries()) {
         if (kind !== 'vt' && i < 2) continue
         const time = sequence.jump(wave.time, phase[3], true)
-        const primary = clock.state(time).phase
+        const { phase: primary, concurrent } = sideDetail(
+          clock.state(time),
+          kind,
+          valveState(clock, time),
+        )
         const other = concurrentPhase(clock, primary, sequence.frame(time))
         if (kind !== 'vt') assert.equal(other, -1)
-        assert.ok(primary === i || other === i)
+        assert.ok(primary === i || other === i || concurrent === i)
         if (i === 6 && primary < 2) overlap = true
       }
     }

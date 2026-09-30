@@ -14,6 +14,8 @@ export interface MotionState extends VentricularMotion {
   rv?: VentricularMotion | undefined
 }
 
+// Reference motion only. V and its normalized derivatives describe the
+// scripted wall deformation. Read valveState for actual opening and flow.
 interface ChamberState extends VentricularMotion {
   t: number
   phase: number
@@ -37,13 +39,13 @@ export interface BeatState extends ChamberState {
 // One normal sinus beat at 75/min. All times are cycle-local, measured in ms.
 // State is a pure function of t so every layer can be sampled while paused or scrubbing.
 export const phases: readonly Phase[] = [
-  [0, '心房激动', '窦房结发出电信号，沿心房肌扩散。心室仍在充盈。', 26],
-  [48, '心房收缩', '心房收缩，将血液经房室瓣推入心室。', 112],
+  [0, '心房激动', '窦房结发出电信号，沿心房肌扩散。', 26],
+  [48, '心房收缩', '心房收缩使心房压力升高，有助于心室充盈。', 112],
   [160, '心室激动', '电信号沿左右束支下传，心室肌开始去极化。', 181],
-  [190, '等容收缩', '心室压力上升，四个瓣膜都已关闭，心室容积保持不变。', 213],
-  [240, '心室射血', '右心室向肺动脉射血，左心室向主动脉射血。', 324],
+  [190, '等容收缩', '心室压力上升，四个瓣膜都已关闭，心室容积保持不变。', 207],
+  [240, '心室射血', '右心室向肺动脉射血，左心室向主动脉射血。', 360],
   [490, '等容舒张', '心室压力下降，四个瓣膜都已关闭，心室容积保持不变。', 523],
-  [560, '心室充盈', '房室瓣打开，血液从心房流入舒张的心室。', 622],
+  [560, '心室充盈', '房室瓣打开，血液从心房流入舒张的心室。', 595],
 ]
 const clamp = (x: number) => Math.max(0, Math.min(1, x))
 function S(a: number, b: number, x: number) {
