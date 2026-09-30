@@ -1,0 +1,155 @@
+/* Keep the edition control anchored to the brand in both layouts. */
+#editions {
+  display: flex;
+  letter-spacing: normal;
+  font-weight: 500;
+  white-space: nowrap;
+}
+#editions button {
+  height: 28px;
+  padding-inline: 10px;
+}
+@media (max-width: 1770px) {
+  header .divider {
+    display: none;
+  }
+  .rhythm > * {
+    display: none;
+  }
+}
+@media (max-width: 1700px) {
+  #editions button {
+    font-size: 12px;
+    padding-inline: 7px;
+  }
+}
+@media (min-width: 931px) and (max-width: 1700px) {
+  #scenes button svg,
+  #freeMode svg {
+    display: none;
+  }
+  #scenes button {
+    padding-inline: 7px;
+  }
+  header {
+    gap: 9px;
+  }
+  #experiment,
+  #tuning,
+  #rateBox {
+    gap: 5px;
+  }
+  #app[data-edition='advanced'] #bpm {
+    width: 70px;
+  }
+}
+@media (min-width: 931px) and (max-width: 1370px) {
+  .brand {
+    gap: 6px;
+    font-size: 18px;
+  }
+  .brand svg {
+    width: 27px;
+  }
+  #app:not(.focused) #panelOpen {
+    font-size: 0;
+    gap: 0;
+    padding: 0;
+  }
+  header {
+    gap: 6px;
+  }
+  #interval {
+    width: 60px;
+  }
+}
+@media (min-width: 931px) and (max-width: 1200px) {
+  #app.multi[data-edition='advanced'] #bpm {
+    width: 60px;
+  }
+  #experiment,
+  #tuning,
+  #tools,
+  #rateBox {
+    gap: 3px;
+  }
+  #scenes button {
+    font-size: 12px;
+    padding-inline: 5px;
+  }
+  #interval {
+    width: 45px;
+  }
+}
+@media (min-width: 931px) and (max-width: 1140px) {
+  #app[data-edition='advanced']:has(#scenes:not([hidden])) #wordmark {
+    display: none;
+  }
+}
+@media (min-width: 931px) and (max-width: 984px) {
+  header {
+    gap: 5px;
+  }
+  .brand svg {
+    display: block;
+    width: 22px;
+  }
+  #editions button {
+    padding-inline: 5px;
+  }
+  #tools .ic {
+    min-width: 30px;
+  }
+}
+@media (max-width: 930px) {
+  #editions button {
+    height: 24px;
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 600px) {
+  #app[data-edition='basic']:has(#tuning[hidden]) :is(#lessonChoice, #example) {
+    width: 100%;
+  }
+  #bpm {
+    width: 52px;
+  }
+}
+@media (max-width: 555px) {
+  #bpm {
+    display: none;
+  }
+}
+@media (max-width: 470px) {
+  #wordmark {
+    display: none;
+  }
+}
+@media (max-width: 390px) {
+  #app header .brand {
+    gap: 4px;
+  }
+  #editions button {
+    font-size: 11px;
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 365px) {
+  #app[data-edition='advanced'] #experiment {
+    gap: 3px;
+  }
+  #freeMode {
+    padding-inline: 4px;
+    font-size: 11px;
+  }
+  #app[data-edition='advanced'] #interval {
+    width: 30px;
+  }
+}
+/* The compact toolbar suppresses time units, but a diameter reduction
+   still needs its percent sign in either edition. */
+@media (max-width: 365px), (min-width: 601px) and (max-width: 675px) {
+  #app.stenosis #intervalUnit {
+    font-size: 11px;
+  }
+}

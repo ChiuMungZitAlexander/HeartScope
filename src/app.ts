@@ -29,7 +29,9 @@ import { timeline } from './timeline.ts'
 import { navigation, annotate } from './view.ts'
 import { $, setText } from './dom.ts'
 import { setupIcons, setIcon } from './icons.ts'
-import { setupLayers } from './layers.ts'
+import { plainLayers, setupLayers } from './layers.ts'
+import { plainExample } from './plain.ts'
+import type { Edition } from './edition.ts'
 import type { Scene } from './comparison.ts'
 import modelData from '../heart.json'
 
@@ -47,7 +49,8 @@ $('panelClose').onclick = $('shade').onclick = () => drawer(false)
 const collapsed = matchMedia('(max-width:930px),(max-height:650px)')
 collapsed.onchange = () => drawer(false)
 $('help').onclick = () => {
-  timingTable(clock, t)
+  if (edition === 'advanced') timingTable(clock, t)
+  guide.scrollTop = 0
   guide.showModal()
 }
 $('close').onclick = () => guide.close()
@@ -97,6 +100,7 @@ let refresh = true,
   request = 0
 let scene: Scene = 'normal',
   tour: number | null = null
+let edition: Edition = 'basic'
 const opts = setupLayers(invalidate)
 const drawHemodynamics = hemodynamicsPanel(invalidate)
 function setBPM(value: number) {
@@ -136,7 +140,10 @@ function displayRate() {
   const sinus = isSinusRate(clock.condition)
   const premature = isPremature(clock.condition)
   $('app').classList.toggle('stenosis', !!clock.stenosis)
-  setText('normalTitle', clock.stenosis ? '正常供血' : '正常传导')
+  setText(
+    'normalTitle',
+    edition === 'basic' ? '正常心脏' : clock.stenosis ? '正常供血' : '正常传导',
+  )
   $('app').classList.toggle('multi', multi)
   $('app').classList.toggle('premature', premature)
   $('bandKey').classList.toggle(
@@ -266,23 +273,28 @@ function frame(now: number) {
   const delayed = scene === 'normal' ? null : clock.state(t)
   if (!$('app').classList.contains('focused')) {
     const lesion = scene !== 'normal' ? clock.stenosis?.artery : null
-    opts.artery = lesion ?? trace.selectedArtery()
-    if (opts.artery)
+    const layers = edition === 'basic' ? plainLayers(opts, lesion ?? null) : opts
+    if (edition === 'advanced') opts.artery = lesion ?? trace.selectedArtery()
+    if (layers.artery)
       setText(
         'perfusionHint',
-        !opts.coronary
-          ? '打开「冠状动脉」图层查看血管'
-          : !opts.wall || opts.opacity === 0
-            ? '显示心肌壁并提高不透明度以查看供血区'
-            : !opts.blood
-              ? '打开「稀疏血流」图层查看流动亮带'
-              : clock.stenosis && scene !== 'normal'
-                ? opts.labels
-                  ? '点击冠脉标注切换狭窄分支　拖动旋转'
-                  : '用疾病菜单切换狭窄分支'
-                : !opts.labels
-                  ? '点击下方分支按钮切换供血区'
-                  : '点击冠脉标注切换供血区　拖动旋转',
+        edition === 'basic'
+          ? layers.labels
+            ? '点击冠脉名称切换血管　拖动旋转'
+            : '用疾病菜单切换血管　拖动旋转'
+          : !opts.coronary
+            ? '打开「冠状动脉」图层查看血管'
+            : !opts.wall || opts.opacity === 0
+              ? '显示心肌壁并提高不透明度以查看供血区'
+              : !opts.blood
+                ? '打开「稀疏血流」图层查看流动亮带'
+                : clock.stenosis && scene !== 'normal'
+                  ? opts.labels
+                    ? '点击冠脉标注切换狭窄分支　拖动旋转'
+                    : '用疾病菜单切换狭窄分支'
+                  : !opts.labels
+                    ? '点击下方分支按钮切换供血区'
+                    : '点击冠脉标注切换供血区　拖动旋转',
       )
     for (const pane of panes) {
       if (!pane.model || pane.lost || !pane.canvas.clientWidth) continue
@@ -290,12 +302,14 @@ function frame(now: number) {
       if (!state) continue
       const timing = pane.blocked ? clock : clock.baseline
       const time = timing.sequence ? t : ms
-      const project = pane.model.draw(state, opts, view, timing, t)
-      pane.labels(project, opts, view, scene === 'compare', timing, time)
+      const project = pane.model.draw(state, layers, view, timing, t)
+      pane.labels(project, layers, view, scene === 'compare', timing, time)
     }
   }
-  if (scene === 'compare' && isGuided(clock)) panelLesson.draw(clock, clock.sequence ? t : ms)
-  drawHemodynamics(clock, t, scene)
+  if (edition === 'advanced') {
+    if (scene === 'compare' && isGuided(clock)) panelLesson.draw(clock, clock.sequence ? t : ms)
+    drawHemodynamics(clock, t, scene)
+  }
   trace.draw(delayed ?? s, t, clock, playing)
   if (playing) invalidate(false)
 }
@@ -401,7 +415,23 @@ function resize() {
 function configureLesson() {
   if (clock.stenosis) configureCoronary(clock)
   else if (isGuided(clock)) panelLesson.configure(clock)
-  $('tuning').hidden = scene === 'normal' || !!clock.free
+  $('tuning').hidden =
+    scene === 'normal' || !!clock.free || (edition === 'basic' && !clock.stenosis)
+  if (edition !== 'basic') return
+  const normal = scene === 'normal'
+  $('flowGuide').hidden = !normal
+  $('exampleGuide').hidden = normal
+  setText('nowSide', normal ? '此刻的心脏' : '示例心脏的变化')
+  if (!normal) {
+    if (!clock.free) setText('exampleTitle', $('example').selectedOptions[0].text)
+    const { title, body, hint } = plainExample(clock)
+    setText('plainTitle', title)
+    setText('plainBody', body)
+    setText('plainHint', hint)
+    $('plainWatch').hidden = !!clock.free
+    if (clock.stenosis) setText('plainWatch', clock.stenosis.percent ? '解除狭窄' : '恢复示例')
+    else setText('plainWatch', tour === null ? '慢放示例' : '停止回放')
+  }
 }
 function setScene(next: Scene) {
   if (tour !== null) play(false)
@@ -420,18 +450,32 @@ function setScene(next: Scene) {
   drawer(false)
   resize()
 }
-$('freeMode').onclick = () => {
-  play(false)
-  const free = !clock.free
-  const previous = clock
-  clock = clock.free ? teachingClock(clock.baseline) : lab.enter(clock)
-  if (previous.rr !== clock.rr) t = clock.fromRef(previous.toRef(wrap(t, previous.rr)))
+// An experiment remains a live simulation in the basic view. Expose only
+// its result, without importing it into a preset or changing the clock.
+const previewOption = new Option('实验结果', 'preview')
+previewOption.disabled = true
+function syncExperiment() {
+  const free = !!clock.free && edition === 'advanced'
+  if (clock.free && !free) {
+    $('example').add(previewOption)
+    $('example').value = 'preview'
+  } else {
+    previewOption.remove()
+    $('example').value = example
+  }
   $('app').classList.toggle('free', free)
   $('freeMode').setAttribute('aria-pressed', String(free))
   $('freeMode').title = free ? '返回教学，保留本次实验' : '进入自由实验'
   setText('modeName', free ? '返回教学' : '自由实验')
   $('labChoices').hidden = $('lab').hidden = !free
   $('lessonChoice').hidden = $('lesson').hidden = free
+}
+$('freeMode').onclick = () => {
+  play(false)
+  const previous = clock
+  clock = clock.free ? teachingClock(clock.baseline) : lab.enter(clock)
+  if (previous.rr !== clock.rr) t = clock.fromRef(previous.toRef(wrap(t, previous.rr)))
+  syncExperiment()
   displayRate()
   setScene(scene === 'normal' ? 'compare' : scene)
   if (previous.stenosis) {
@@ -459,6 +503,7 @@ function selectExample(next: Selection, fromArteryControl = false) {
   if (isArtery(next) && !previousLesion) narrowing = initialNarrowing
   example = next
   clock = teachingClock(clock.baseline)
+  syncExperiment()
   displayRate()
   if (clock.stenosis) {
     const lead = ischemiaLeads[clock.stenosis.artery][0]
@@ -479,7 +524,7 @@ function selectExample(next: Selection, fromArteryControl = false) {
     return seek(wrap(t, clock.rr))
   }
   const [lead, , , time] = lesson(clock).primary
-  if (previousMulti || clock.sequence) trace.showKey(lead)
+  if (edition === 'basic' || previousMulti || clock.sequence) trace.showKey(lead)
   else trace.selectFeatureLead(lead)
   seek(time)
 }
@@ -523,8 +568,14 @@ $('inspectT').onclick = () => inspectVoltage(coronaryRefs.t)
 function replayLabel(active: boolean) {
   $('replay').setAttribute('aria-pressed', String(active))
   $('replayText').textContent = active ? '停止回放' : '分步回放'
+  if (isGuided(clock)) setText('plainWatch', active ? '停止回放' : '慢放示例')
 }
-$('replay').onclick = () => {
+$('plainWatch').onclick = () => {
+  if (clock.stenosis) releaseStenosis()
+  else toggleReplay()
+}
+$('replay').onclick = toggleReplay
+function toggleReplay() {
   if (!isGuided(clock)) return
   if (tour !== null) {
     play(false)
@@ -574,8 +625,36 @@ document.querySelectorAll<HTMLButtonElement>('button[data-scene]').forEach((b) =
   if (next === 'normal' || next === 'blocked' || next === 'compare')
     b.onclick = () => setScene(next)
 })
-$('example').value = example
+const editionButtons = document.querySelectorAll<HTMLButtonElement>('#editions button')
+let restoreReadings = false
+let otherLabels = true
+function switchEdition(next: Edition) {
+  if (edition === next) return
+  edition = next
+  const basic = edition === 'basic'
+  $('app').dataset.edition = edition
+  editionButtons.forEach((b) =>
+    b.setAttribute('aria-pressed', String(b.dataset.edition === edition)),
+  )
+  $('basicHelp').hidden = !basic
+  $('advancedHelp').hidden = basic
+  if (basic) restoreReadings = !$('hemodynamics').hidden
+  $('hemodynamics').hidden = basic || !restoreReadings
+  const labels = opts.labels
+  opts.labels = otherLabels
+  otherLabels = labels
+  $('labels').setAttribute('aria-pressed', String(opts.labels))
+  syncExperiment()
+  displayRate()
+  configureLesson()
+  trace.setEdition(edition)
+  resize()
+}
+editionButtons.forEach(
+  (b) => (b.onclick = () => switchEdition(b.dataset.edition === 'advanced' ? 'advanced' : 'basic')),
+)
+syncExperiment()
 displayRate()
 setScene('normal')
-trace.showKey(1)
+trace.setEdition(edition)
 play(false)

@@ -1,5 +1,7 @@
 import type { ComparisonClock } from './conduction.ts'
 import { phases } from './cycle.ts'
+import { plainMoment, plainPhases } from './plain.ts'
+import { chartFor, initialChart, lessonId, type ChartView, type Edition } from './edition.ts'
 import { curvePanel } from './curve-panel.ts'
 import { coronaryRefs } from './ischemia.ts'
 import { arteries, territories } from './territories.ts'
@@ -117,6 +119,8 @@ export function timeline(api: TimelineControls) {
   const perfusionToggle = $('perfusionToggle')
   const arteryButtons = Array.from($('arteries').querySelectorAll('button'))
   let plotting: 'chamber' | 'perfusion' | null = null
+  let edition: Edition | undefined
+  const views: Partial<Record<Edition, ChartView>> = {}
   let artery: Artery = 'lad'
   const selectedArtery = () => (plotting === 'perfusion' ? artery : null)
   const layoutButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-layout]'))
@@ -154,10 +158,9 @@ export function timeline(api: TimelineControls) {
     caliper: Caliper | null = null,
     drag: Drag | null = null,
     tap: Tap | null = null
-  const regular = { key: 'beat', grid: 'beat', list: '2500', single: 'beat' }
   const groupOption = $('windowSize').querySelector<HTMLOptionElement>('option[value="group"]')!
   const beatOption = $('windowSize').querySelector<HTMLOptionElement>('option[value="beat"]')!
-  let remembered = regular
+  let remembered: ChartView['windows'] = { key: 'beat', grid: 'beat', list: 'beat', single: 'beat' }
   let displaySpan = 800
   let beatSpan = 800
   for (const [i, name] of LEADS.entries()) $('lead').add(new Option(name, String(i)))
@@ -176,6 +179,42 @@ export function timeline(api: TimelineControls) {
     scene = next
     resetClock(model)
     measuring(false)
+  }
+  function setEdition(next: Edition) {
+    if (next === edition) return
+    if (edition)
+      views[edition] = {
+        lesson: lessonId(clock),
+        layout,
+        previous,
+        plotting,
+        volume: vol,
+        mode,
+        windows: remembered,
+      }
+    edition = next
+    const view = chartFor(next, clock, views[next])
+    layout = view.layout
+    previous = view.previous
+    plotting = view.plotting
+    vol = view.volume
+    mode = view.mode
+    remembered = view.windows
+    $('volume').setAttribute('aria-pressed', String(vol))
+    $('mode').value = mode
+    $('windowSize').value = remembered[layout]
+    const basic = next === 'basic'
+    text('leadTitle', basic ? '心电图' : '12 导联')
+    text('gridTitle', basic ? '12 导联' : '3×4')
+    stops.forEach((b, i) => (b.textContent = basic ? plainPhases[i] : phases[i][1]))
+    if (layout === 'key' && !leads().includes(selected)) choose(leads()[0])
+    drag = tap = null
+    hold = null
+    lastPhase = ''
+    measuring(false)
+    stopTitles(0)
+    showLayout()
+    redraw()
   }
   function clearMeasure() {
     caliper = null
@@ -235,6 +274,7 @@ export function timeline(api: TimelineControls) {
     api.closePanel()
   }
   function toggleCurves(next: typeof plotting) {
+    if (edition === 'basic' && next) return
     plotting = plotting === next ? null : next
     drag = tap = null
     measuring(false)
@@ -271,7 +311,7 @@ export function timeline(api: TimelineControls) {
     windowChanged()
   }
   function showKey(i: number) {
-    setLayout(clock.sequence ? 'single' : 'key')
+    setLayout(edition === 'basic' || clock.sequence ? 'single' : 'key')
     choose(i)
     $('mode').value = mode = 'fixed'
     $('windowSize').value = clock.sequence ? 'group' : 'beat'
@@ -328,9 +368,7 @@ export function timeline(api: TimelineControls) {
     if (clock?.baseline !== newClock.baseline) normal = signals(newClock.baseline)
     if (clock !== newClock) blocked = signals(newClock)
     if (clock?.sequence?.kind !== newClock.sequence?.kind) {
-      remembered = newClock.sequence
-        ? { key: 'group', grid: 'group', list: 'group', single: 'group' }
-        : regular
+      remembered = initialChart(edition ?? 'basic', newClock).windows
       $('windowSize').value = remembered[layout]
     }
     clock = newClock
@@ -370,7 +408,10 @@ export function timeline(api: TimelineControls) {
       const at = timing.sequence
         ? timing.sequence.jump(time, ref, true)
         : time - wrap(time, timing.rr) + timing.mechanicalTime(ref)
-      const label = title + ' · ' + Math.round(wrap(at, displaySpan)) + ' ms'
+      const label =
+        edition === 'basic'
+          ? '查看' + plainPhases[i]
+          : title + ' · ' + Math.round(wrap(at, displaySpan)) + ' ms'
       if (stops[i].title !== label) stops[i].title = label
     }
   }
@@ -378,13 +419,24 @@ export function timeline(api: TimelineControls) {
     const timing = scene === 'normal' ? clock.baseline : clock
     const { p, f, baseline, qrs, t, feature, cue, frame } = activity(time)
     const gates = valveState(timing, time)
-    const { phase, concurrent, detail } = sideDetail(s, timing.condition, gates)
+    const { phase, concurrent, leading, detail } = sideDetail(s, timing.condition, gates)
+    if (edition === 'basic') {
+      $('rightIn').classList.toggle('flowing', gates.tricuspid.flow > 0)
+      $('rightOut').classList.toggle('flowing', gates.pulmonary.flow > 0)
+      $('leftIn').classList.toggle('flowing', gates.mitral.flow > 0)
+      $('leftOut').classList.toggle('flowing', gates.aortic.flow > 0)
+    }
     const vt = timing.condition === 'vt'
     const other = concurrentPhase(clock, phase, frame)
     const ectopic = frame?.atrialEctopic ? 1 : frame?.ventricularEctopic ? 2 : 0
     const phaseKey = [phase, concurrent, detail?.[0], other, ectopic].join('/')
     if (lastPhase !== phaseKey) {
       lastPhase = phaseKey
+      if (edition === 'basic') {
+        const moment = plainMoment(timing, phase, concurrent, leading)
+        text('nowTitle', moment.title)
+        text('nowText', moment.body)
+      }
       const [name, description] = detail ?? [phases[phase][1], phases[phase][2]]
       let explain = description
       if (phase === 0 && frame?.atrialEctopic)
@@ -423,6 +475,13 @@ export function timeline(api: TimelineControls) {
     text('elapsed', ms + ' ms')
     plot.setAttribute('aria-valuenow', String(ms))
     if (plotting) return
+    if (edition === 'basic') {
+      plot.setAttribute(
+        'aria-valuetext',
+        LEADS[selected] + ' 导联，' + ms + ' 毫秒，' + $('nowTitle').textContent,
+      )
+      return
+    }
     text('voltage', reading(selected, time))
     plot.setAttribute(
       'aria-valuetext',
@@ -533,14 +592,14 @@ export function timeline(api: TimelineControls) {
       bg.fillText(LEADS[lead], x0 + (x - x0) * 0.5, mid - 3)
       bg.font = '500 ' + (cw < 275 ? 10 : 11) + 'px ' + font
       bg.fillText(box.blocked ? peerName(clock) : '正常', x0 + (x - x0) * 0.5, mid + 12)
-      if (layout === 'single' && cw > 450 && bh > 110) {
+      if (edition !== 'basic' && layout === 'single' && cw > 450 && bh > 110) {
         bg.fillStyle = '#9fb6ce'
         bg.font = '11px ' + font
         bg.textAlign = 'right'
         for (const v of [-1, 1])
           bg.fillText((v > 0 ? '+' : '') + v + ' mV', x - 7, voltageY(box, v) + 3)
       }
-    } else if (layout === 'single' && cw > 450) {
+    } else if (edition !== 'basic' && layout === 'single' && cw > 450) {
       bg.textAlign = 'left'
       bg.fillText(LEADS[lead], x0 + 10, y + 18)
       bg.fillStyle = '#90aac3'
@@ -686,6 +745,11 @@ export function timeline(api: TimelineControls) {
       [200, 500, 1000, 2000, 5000, 10000].find((step) => (boxes[0].w * step) / span >= 36) || 10000
     const vertical = boxes[0].h < 42 ? 1 : 0.5
     const overlay = comparing() && !boxes[0].stacked
+    if (edition === 'basic')
+      text(
+        'plainReadout',
+        overlay ? '青色实线为正常心脏，橙色虚线为示例心脏' : '拖动心电图，观察同一时刻的心脏',
+      )
     const volumeLabel = overlay ? '正常侧左室容积' : '左室容积'
     const volume = $('volume')
     volume.title = '在选中导联上叠加相对' + volumeLabel
@@ -711,7 +775,10 @@ export function timeline(api: TimelineControls) {
     )
     // Include peaks just outside the viewport when part of their P or
     // wide QRS band remains visible. All columns share one physical window.
-    const events = clock.sequence?.events(start - PVC_QRS_MS, start + span + PVC_QRS_MS)
+    const events =
+      edition === 'basic'
+        ? undefined
+        : clock.sequence?.events(start - PVC_QRS_MS, start + span + PVC_QRS_MS)
     const labels =
       events && sequenceLabels(events, start, span, boxes[0].w, beatSpan, clock.sequence?.kind)
     const bands = events?.filter((e) => sequenceFocus(clock.sequence?.kind, e))
@@ -726,6 +793,7 @@ export function timeline(api: TimelineControls) {
     // backgrounds before either trace so the normal line keeps its contrast.
     for (const b of boxes) {
       if (!b.overlay) grid(b, major, vertical)
+      if (edition === 'basic') continue
       if (bands) {
         if (b.blocked) for (const e of bands) drawBand(b, e.start, e.end)
       } else if (b.shade) {
@@ -737,6 +805,7 @@ export function timeline(api: TimelineControls) {
     for (const b of boxes) {
       if (!b.overlay && vol && b.lead === selected) wave(b, 12)
       wave(b, b.lead)
+      if (edition === 'basic') continue
       if (b.blocked && labels) {
         markSequence(b, labels)
         if (intervals) markIntervals(b, intervals)
@@ -908,9 +977,16 @@ export function timeline(api: TimelineControls) {
       return
     }
     const t = sampleAt(b, x, start, span)
-    tooltip.textContent = plotting
-      ? Math.round(wrap(t, displaySpan)) + ' ms\n' + curves.tooltip(t)
-      : LEADS[b.lead] + '   ' + Math.round(wrap(t, displaySpan)) + ' ms   ' + reading(b.lead, t, 3)
+    tooltip.textContent =
+      edition === 'basic'
+        ? LEADS[b.lead] + ' 导联　' + Math.round(wrap(t, displaySpan)) + ' ms'
+        : plotting
+          ? Math.round(wrap(t, displaySpan)) + ' ms\n' + curves.tooltip(t)
+          : LEADS[b.lead] +
+            '   ' +
+            Math.round(wrap(t, displaySpan)) +
+            ' ms   ' +
+            reading(b.lead, t, 3)
     tooltip.hidden = false
     tooltip.style.left = clamp(x + 13, 0, w - tooltip.offsetWidth) + 'px'
     const top = y - tooltip.offsetHeight - 9
@@ -930,6 +1006,7 @@ export function timeline(api: TimelineControls) {
     plot.addEventListener(evt, release)
   return {
     draw,
+    setEdition,
     selectedArtery,
     selectArtery,
     showPerfusion: () => {

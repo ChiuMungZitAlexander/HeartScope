@@ -25,6 +25,7 @@ const surfaces = ['wall', 'cavity', 'vessels', 'coronary'] as const
 type Surface = (typeof surfaces)[number]
 export type LayerKey = Surface | 'electric' | 'blood' | 'motion' | 'valves'
 export interface LayerOptions extends Record<LayerKey, boolean> {
+  plain?: boolean
   labels: boolean
   opacity: number
   artery: Artery | null
@@ -522,7 +523,15 @@ export function anatomy(canvas: HTMLCanvasElement, data: HeartModel) {
     u.delayedSide.value = condition === 'rbbb' ? 1 : condition === 'lbbb' ? -1 : 0
     u.excitement.value = Number(opts.electric)
     // Set the shared wavelet phases before rendering either the tissue or overlays.
-    drawElectrical(condition, opts.electric, ms, move, frame ?? activation, !!opts.artery)
+    // In the introductory view emphasize moving impulses over resting fibers.
+    drawElectrical(
+      condition,
+      opts.electric,
+      ms,
+      move,
+      frame ?? activation,
+      !!opts.artery || !!opts.plain,
+    )
     cu.opacity.value = opts.opacity
     camera.zoom = view.zoom
     camera.updateProjectionMatrix()

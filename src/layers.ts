@@ -1,21 +1,29 @@
 import { $ } from './dom.ts'
 import { icon } from './icons.ts'
 import type { LayerKey, LayerOptions } from './anatomy.ts'
+import type { Artery } from './perfusion.ts'
+
+const defaults: LayerOptions = {
+  labels: true,
+  artery: null,
+  opacity: 0.56,
+  wall: true,
+  cavity: true,
+  vessels: true,
+  coronary: true,
+  valves: true,
+  electric: true,
+  motion: true,
+  blood: true,
+}
+
+// Keep advanced layer edits intact while showing a consistent introduction.
+export function plainLayers(opts: LayerOptions, artery: Artery | null): LayerOptions {
+  return { ...defaults, plain: true, labels: opts.labels, coronary: !!artery, artery }
+}
 
 export function setupLayers(invalidate: () => void) {
-  const opts: LayerOptions = {
-    labels: true,
-    artery: null,
-    opacity: 0.56,
-    wall: true,
-    cavity: true,
-    vessels: true,
-    coronary: true,
-    valves: true,
-    electric: true,
-    motion: true,
-    blood: true,
-  }
+  const opts = { ...defaults }
   const entries: [LayerKey, string, string, string][] = [
     ['wall', '心肌壁', '#f799a6', 'structure'],
     ['cavity', '四个心腔', '#90cfff', 'other'],
@@ -55,8 +63,8 @@ export function setupLayers(invalidate: () => void) {
   }
   $('restore').onclick = $('showAll').onclick = () => {
     for (const k of toggles.keys()) opts[k] = true
-    opts.labels = true
-    opts.opacity = 0.56
+    opts.labels = defaults.labels
+    opts.opacity = defaults.opacity
     syncLayers()
   }
   $('opacity').oninput = () => {

@@ -50,7 +50,7 @@ test('playback presets expose the four exact rates and their visible multipliers
 
 test('First paint shows the normal heart with no disease chosen', () => {
   const header = html.slice(html.indexOf('<body>'), html.indexOf('</header>'))
-  expect(header).toContain('<div id="app" data-scene="normal">')
+  expect(header).toContain('<div id="app" data-scene="normal" data-edition="basic">')
   expect(header).toMatch(/<nav id="scenes"[^>]* hidden>/)
   expect(header).toContain('data-scene="normal" aria-pressed="true"')
   expect(header).toContain('<div id="tuning" hidden>')
@@ -95,4 +95,13 @@ test('The offline perfusion view opens separately from ECG and has three artery 
   expect(buttons.map((m) => m[1])).toEqual(['lad', 'lcx', 'rca'])
   expect(html).toContain('供血区')
   expect(html).toContain('mL/min')
+})
+
+test('A single offline page exposes both editions and starts with the basic single lead', () => {
+  const ui = html.slice(html.indexOf('<body>'), html.indexOf('<script>'))
+  expect(ui).toMatch(/<button\s+data-edition="basic" aria-pressed="true">普通版/)
+  expect(ui).toMatch(/<button\s+data-edition="advanced" aria-pressed="false">进阶版/)
+  expect(ui).toMatch(/<button\s+data-layout="single" aria-pressed="true"/)
+  for (const id of ['story', 'flowGuide', 'exampleGuide', 'freeMode', 'guide', 'basicHelp'])
+    expect(ui.includes('id="' + id + '"')).toBe(true)
 })

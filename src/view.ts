@@ -239,7 +239,7 @@ interface HitBox {
 
 // Each label jumps on its own heart's physical clock. A conducting branch
 // follows its path. A block marker points to the associated ECG finding.
-export function landmarks(clock: Rhythm, time = 0) {
+export function landmarks(clock: Rhythm, time = 0, plain = false) {
   const { condition, sequence, fromRef: at } = clock
   const frame = sequence?.frame(time)
   const activation = frame?.activation ?? clock.activation
@@ -249,8 +249,10 @@ export function landmarks(clock: Rhythm, time = 0) {
   const ventricularOnset =
     frame && ventricular ? time - (frame.ventricularMs - activation.qrsStart) : 0
   const atrialArrhythmia = condition === 'af' || condition === 'afl'
+  // Keep all four chamber names on screen during a dropped beat in the
+  // introductory view. Their links point to the next conducted impulse.
   const ventricularOrigin =
-    sequence && (condition === 'complete' || atrialArrhythmia)
+    sequence && (condition === 'complete' || atrialArrhythmia || (plain && frame?.dropped))
       ? sequence.jump(time, QRS_START) - activation.qrsStart
       : atrialOrigin
   const mechanical = (ref: number) =>
@@ -282,7 +284,7 @@ export function landmarks(clock: Rhythm, time = 0) {
       ['右心室', 'RV', rv, 0, ventricularOnset + pvcDelay(rv)],
       ['左心室', 'LV', lv, 1, ventricularOnset + pvcDelay(lv)],
     )
-  } else if (!frame?.dropped)
+  } else if (plain || !frame?.dropped)
     chambers.push(
       [
         '右心室',
@@ -425,7 +427,7 @@ export function annotate(
   ) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight,
-      dpr = Math.min(2, window.devicePixelRatio || 1)
+      dpr = Math.min(2, globalThis.devicePixelRatio || 1)
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr)
       canvas.height = Math.round(h * dpr)
@@ -447,15 +449,17 @@ export function annotate(
       g.stroke()
       g.restore()
     }
-    if (!opts.labels || (paired ? w < 290 || h < 85 : h < 205)) return
+    const compact = opts.plain && paired && w < 290
+    if (!opts.labels || (paired ? w < (compact ? 156 : 290) || h < 85 : h < 205)) return
     // The nearest escape impulse and valve events may change mid-P cycle.
     if (clock !== lastClock || clock.sequence) {
-      tags = landmarks(clock, time)
+      tags = landmarks(clock, time, opts.plain)
       if (clock !== lastClock) down = null
       lastClock = clock
     }
     let labels: Annotation[] = []
-    if (paired && opts.electric) labels = h >= 160 ? tags.electrical : tags.compact
+    if (opts.plain) labels = tags.chambers
+    else if (paired && opts.electric) labels = h >= 160 ? tags.electrical : tags.compact
     else if (opts.wall || opts.cavity)
       labels = opts.electric && h >= 315 && w >= 420 ? tags.withNodes : tags.chambers
     else if (opts.valves) labels = tags.valves
@@ -502,7 +506,7 @@ export function annotate(
     items.sort((a, b) => a.pos[0] - b.pos[0])
     // In the paired view give each side one node and one bundle. Otherwise
     // both bundle leaders can run across the same ventricular wavefront.
-    if (paired && opts.electric && items.length === 4) {
+    if (!opts.plain && paired && opts.electric && items.length === 4) {
       const nodes = items.filter((p) => p.node)
       const branches = items.filter((p) => !p.node)
       items.splice(0, 4, nodes[0], branches[0], nodes[1], branches[1])
@@ -515,9 +519,9 @@ export function annotate(
             : (i < items.length / 2 ? -1 : 1) === dir,
         )
         .sort((a, b) => a.pos[1] - b.pos[1])
-      const top = paired ? 24 : 76,
-        bottom = paired ? 35 : 85
-      const spacing = Math.min(54, (h - top - bottom) / Math.max(1, list.length - 1))
+      const top = compact ? 14 : paired ? 24 : 76,
+        bottom = compact ? 14 : paired ? 35 : 85
+      const spacing = Math.min(compact ? 44 : 54, (h - top - bottom) / Math.max(1, list.length - 1))
       let prev = top - spacing
       for (let idx = 0; idx < list.length; idx++) {
         const {
@@ -531,7 +535,8 @@ export function annotate(
           marker,
           node,
         } = list[idx]
-        const tx = bound(cx + width * dir, size * name.length + 14, w - size * name.length - 14)
+        const margin = size * name.length + (compact ? 5 : 14)
+        const tx = bound(cx + width * dir, margin, w - margin)
         const ty = bound(y, prev + spacing, h - bottom - (list.length - idx - 1) * spacing)
         prev = ty
         const gap = (tx - x) * dir
@@ -541,7 +546,7 @@ export function annotate(
           artery,
           name,
           x: tx + dir * size * name.length * 0.5,
-          y: ty + 5,
+          y: opts.plain ? ty : ty + 5,
           w: size * name.length * 0.5 + 9,
           h: 21,
           ms,
@@ -562,7 +567,7 @@ export function annotate(
         g.stroke()
         if (!marker && !node) {
           g.beginPath()
-          g.arc(x, y, 3.25, 0, Math.PI * 2)
+          g.arc(x, y, compact ? 2 : 3.25, 0, Math.PI * 2)
           g.fillStyle = artery ? color : '#e3f4ff'
           g.fill()
           g.lineWidth = 1.5
@@ -570,12 +575,14 @@ export function annotate(
           g.stroke()
         }
         g.textAlign = dir < 0 ? 'right' : 'left'
-        g.fillStyle = selected ? color : '#ecf6ff'
+        g.fillStyle = selected || (opts.plain && !artery) ? color : '#ecf6ff'
         g.font = '550 ' + size + 'px ' + font
         g.fillText(name, tx, ty + 4)
-        g.font = '600 ' + (size - 3) + 'px ' + font
-        g.fillStyle = color
-        g.fillText(abbr, tx, ty + size + 7)
+        if (!opts.plain) {
+          g.font = '600 ' + (size - 3) + 'px ' + font
+          g.fillStyle = color
+          g.fillText(abbr, tx, ty + size + 7)
+        }
         g.restore()
       }
     }

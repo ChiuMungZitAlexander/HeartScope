@@ -10,13 +10,17 @@
     </style>
   </head>
   <body>
-    <div id="app" data-scene="normal">
+    <div id="app" data-scene="normal" data-edition="basic">
       <header>
         <div class="brand">
           <svg viewBox="0 0 40 40" aria-hidden="true">
             <path d="M4 18C-.5 6 12 1 20 10 28 1 40.5 6 36 18M7 24l13 12 12-11" />
             <path d="M2 20h11l4-8 5 16 4.5-10 2 2H38" /></svg
-          >HeartScope<small>{{VERSION}}</small>
+          ><span id="wordmark">HeartScope</span><small>{{VERSION}}</small>
+          <div id="editions" class="seg" role="group" aria-label="界面版本">
+            <button data-edition="basic" aria-pressed="true">普通版</button>
+            <button data-edition="advanced" aria-pressed="false">进阶版</button>
+          </div>
         </div>
         <i class="divider"></i>
         <nav id="scenes" class="seg" aria-label="观察模式" hidden>
@@ -219,6 +223,38 @@
         <div id="empty" hidden>当前没有可见的结构 <button id="showAll">恢复图层</button></div>
         <div role="status" id="loading">正在载入三维心脏…</div>
       </main>
+      <section id="story" aria-label="看懂心跳">
+        <div id="nowGuide">
+          <div class="storyCaption">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M1 12h5l4-9 4 18 4-13 2 4h3" />
+            </svg>
+            <span id="nowSide">此刻的心脏</span>
+          </div>
+          <h2 id="nowTitle"></h2>
+          <p id="nowText"></p>
+        </div>
+        <div id="flowGuide">
+          <h3>血液流向</h3>
+          <div class="pathway rightPath">
+            <span>右心房</span><i id="rightIn"></i><span>右心室</span><i id="rightOut"></i
+            ><span>肺部</span>
+          </div>
+          <div class="pathway leftPath">
+            <span>左心房</span><i id="leftIn"></i><span>左心室</span><i id="leftOut"></i
+            ><span>全身</span>
+          </div>
+          <p>箭头亮起时，血液正沿这个方向流动。</p>
+        </div>
+        <div id="exampleGuide" hidden>
+          <div class="row">
+            <h3 id="plainTitle"></h3>
+            <button id="plainWatch">慢放示例</button>
+          </div>
+          <p id="plainBody"></p>
+          <p id="plainHint"></p>
+        </div>
+      </section>
       <section id="lesson" aria-label="同刻对照解读">
         <div id="coronaryLesson">
           <div class="row supplyHeading">
@@ -400,22 +436,22 @@
         <div id="ribbon">
           <div class="leadTitle">
             <svg viewBox="0 0 24 24"><path d="M1 12h5l4-10 4.5 20 3.5-10h5" /></svg
-            ><strong>12 导联</strong>
+            ><strong id="leadTitle">心电图</strong>
           </div>
           <div id="layouts" class="seg" role="group" aria-label="波形视图">
             <button id="keyLayout" data-layout="key" aria-pressed="false" title="II、I、V1">
               重点导联
             </button>
-            <button data-layout="grid" aria-pressed="true" title="3 行 4 列同步对照">
+            <button data-layout="grid" aria-pressed="false" title="3 行 4 列同步对照">
               <svg viewBox="0 0 22 18">
                 <rect x="1" y="1.5" width="20" height="15" rx="1" />
                 <path d="M6 2v14M11 2v14M16 2v14M1 6.5h20M1 11.5h20" /></svg
-              >3×4
+              ><span id="gridTitle">12 导联</span>
             </button>
             <button data-layout="list" aria-pressed="false" title="12 行同步波形">
               <svg viewBox="0 0 20 18"><path d="M1 3h18M1 7h18M1 11h18M1 15h18" /></svg>12 行
             </button>
-            <button data-layout="single" aria-pressed="false" title="单导联放大">
+            <button data-layout="single" aria-pressed="true" title="单导联放大">
               <svg viewBox="0 0 22 18"><path d="M1 10h5L9 2l4 14 3-8 2 2h3" /></svg>单导联
             </button>
             <button
@@ -601,6 +637,7 @@
           </table>
         </div>
         <div id="readout">
+          <span id="plainReadout">拖动心电图，观察同一时刻的心脏</span>
           <div class="legend"><span id="layoutText">同步</span><span id="scaleText"></span></div>
           <div id="waveKeys" role="group" aria-label="定位电活动">
             <button data-wave="49" title="P 波，心房去极化">P 波</button>
@@ -675,345 +712,370 @@
         <h2>HeartScope 使用说明</h2>
         <button id="close" class="ic" title="关闭" data-icon="close"></button>
       </div>
-      <details id="timings">
-        <summary>查看当前传导时序</summary>
-        <table>
-          <caption id="timingCaption"></caption>
-          <thead>
-            <tr>
-              <th scope="col" id="timingLabel">传导过程</th>
-              <th scope="col" id="timingNormal">正常</th>
-              <th scope="col" id="timingPeer">阻滞</th>
-            </tr>
-          </thead>
-          <tbody id="timingRows"></tbody>
-        </table>
-        <div id="timingNote">起止时间从窦房结放电起算，单位为 ms。横线表示该路径未参与传导。</div>
-      </details>
-      <h3>选择疾病与同步对照</h3>
-      <p>
-        打开页面时只显示正常心脏。点顶部「无疾病」菜单选择示例，即可同步对照。点「正常」可暂时只看正常心脏，保留当前示例。要结束对照，在菜单中选回「无疾病」。
-      </p>
-      <p>
-        青色为正常对照，橙色为当前示例。两颗心脏共用时间轴和视角。心律与传导示例可点击「分步回放」在关键时刻自动停留，拖动波形可随时接管。
-      </p>
-      <h3>冠脉狭窄与心肌缺血</h3>
-      <p>
-        选「前降支狭窄」进入充盈期对照。黄圈标出狭窄段，橙色滑杆调节管径缩小的百分比。初始缩小
-        80%，剩余管径为原来的
-        20%。点分支按钮或冠脉标注可切换到另一支，狭窄程度保持不变。每次只模拟一处狭窄。
-      </p>
-      <p>
-        狭窄段引起额外压降，远端压差等于主动脉压减去有效背压和狭窄压降。点「充盈期流量」观察这一时刻的流量。图中白线标出模拟需求，设为同心率正常侧该分支整拍平均流量的
-        80%。供血缺口表示需求中未被整拍平均流量满足的比例。心室壁上的斜纹随缺口增大而加深。
-      </p>
-      <p>
-        点「V4 · ST 段」和「V4 · T 波」分别比较两侧电位。把狭窄调到
-        50%，观察流量下降但仍满足需求时的波形。点「解除狭窄」将管径恢复正常，点「恢复示例」回到
-        80%。
-      </p>
-      <p>
-        本例只演示一种可能的 ST 段压低和 T 波变化，导联与电压均为教学设定。100%
-        表示该支前向血流停止。模型未纳入自身调节、侧支供血或心肌梗死过程，不能用于临床诊断。参阅<a
-          href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6379830/"
-          target="_blank"
-          rel="noopener"
-          >狭窄压降模型</a
-        >和<a href="https://pubmed.ncbi.nlm.nih.gov/15586190/" target="_blank" rel="noopener"
-          >ST 段压低的定位局限</a
-        >。
-      </p>
-      <h3>房颤、房扑与室速</h3>
-      <p>
-        青色滑杆只改变正常对照。橙色滑杆调节示例侧。心室行的数字表示本组第几个
-        QRS，点击数字可定位到该波群起点。
-      </p>
-      <ul>
-        <li>
-          心房颤动。调节平均室率，范围为 80–140 次/分。先在 II 导联比较「短 RR」和「长
-          RR」，再点「细小 f 波」切到 V1。心房行显示连续的颤动信号，时序表列出每个 QRS
-          的起点和前一段 RR。
-        </li>
-        <li>
-          心房扑动。观察右房折返和 II、III、aVF 导联的锯齿状 F 波。把下传比从 2∶1 调到
-          3∶1、4∶1，心房率保持 300 次/分，室率依次为 150、100、75 次/分。点击 F
-          可定位到对应的心房激动。
-        </li>
-        <li>
-          室性心动过速。室率可调范围为 120–200 次/分。点击「连续宽波」看第 3 个宽
-          QRS，阴影标出每个波群的 140 ms 时限。再点「独立 P 波」，对照心房、心室两行的相对位置。
-        </li>
-      </ul>
-      <h3>窦性心律与早搏</h3>
-      <ul>
-        <li>
-          窦性心动过速与过缓。青色滑杆调对照心率，橙色滑杆调示例心率。看 II 导联相邻 R
-          峰的间距，再检查每个 P 波后是否都有 QRS。每组显示示例侧的 5 拍。
-        </li>
-        <li>
-          房性早搏。第 3 拍从右心房低位提前发出。阴影标出 P′ 波，随后出现窄
-          QRS。比较房早前后两个窦性 P 波的间距与两个基础周期。
-        </li>
-        <li>
-          室性早搏。第 3 拍从右室提前发出。阴影标出宽 QRS，观察 II 导联随后的反向 T
-          波。对比室早前后两个窦性 QRS 的起点，查看完全代偿间歇。
-        </li>
-      </ul>
-      <p>
-        早搏示例中，青色滑杆控制基础心率。橙色百分比表示联律间期占基础周期的比例，数值越小，早搏越早出现。基础心率为
-        75 次/分时，一个周期为 800 ms，70% 对应 560
-        ms。点击心脏上的「房早起点」或「室早起点」可定位到异位激动开始时刻。
-      </p>
-      <h3>自由实验</h3>
-      <p>
-        自由实验按单拍调参。首次进入会复制当前单拍传导阻滞示例。若选了「无疾病」、冠脉狭窄或多拍示例，则从正常传导开始。选择束支延迟或阻断，再逐项调节节点停留、路径速度和起始延迟。下拉菜单会列出已调的参数。灰色项目本拍不参与传导，恢复通路后会沿用之前的设置。点击实验心脏上的房室结或束支标注可直接选中参数，点击阻滞点可查看游离壁传播。
-      </p>
-      <p>
-        试试「全部复位」后选择左束支阻滞。把房室结停留设为 128 ms，再将阻滞侧游离壁的起始延迟设为 10
-        ms。此时 PR 为 240 ms，QRS 为 150 ms。Δ 表示与正常侧的时长差。点 PR 读数跳到 QRS 起点，点
-        QRS 读数跳到终点。心电图的阴影标出实验侧的 QRS 区间。
-      </p>
-      <p>
-        房室结停留默认随心率变化，手动调节后固定。「单项复位」恢复当前节点或路径的默认值。「全部复位」保留心率，清除所有传导设置。「载入示例」会替换实验设置。「返回教学」会保留实验设置，刷新页面后清除。
-      </p>
-      <p>
-        相对速度以各段参考速度为基准。局部调速可能不改变整段时限。超出单拍时序范围时，页面会提示并保留上次有效值。心电图使用教学模板，不能据此推断阻滞程度。
-      </p>
-      <h3>观察传导阻滞</h3>
-      <ul>
-        <li>
-          右束支阻滞。激动经左束支和室间隔传向右室。看 V1 末段的第二个向上波峰 R′，再看 I、V6 的宽 S
-          波。
-        </li>
-        <li>
-          左束支阻滞。激动从右室经室间隔传向左室。看 V1 向下的 QS 波和 I、V6 宽而有切迹的 R 波。
-        </li>
-        <li>
-          不完全性右束支或左束支阻滞。本例两条束支均可下传，其中一条稍迟。右侧看 V1 的 R′ 波，左侧看
-          V6 的 R 峰。
-        </li>
-        <li>
-          一度房室阻滞。看 II 导联，两组 P 波同步，阻滞侧每个 P 波后仍有
-          QRS。本例的额外延迟发生在房室结，QRS 仍为 85 ms。
-        </li>
-      </ul>
-      <h3>在 II 导联逐拍对照</h3>
-      <p>
-        二度和三度示例默认显示「一组」。从上排 P 波往下找对应的
-        QRS。桌面版可点击心房、心室轨道上的标记，跳到该次激动的起点。展开「查看当前传导时序」可核对本组的时间。
-      </p>
-      <ul>
-        <li>
-          二度Ⅰ型。默认 PR 依次为 160、220、260 ms，第 4 个 P 波未下传。橙色滑杆调整漏搏前最后一次
-          PR。继续播放，观察下一组的 PR 缩短。
-        </li>
-        <li>
-          二度Ⅱ型。前两拍 PR 相等，第 3 个 P 波未下传。滑杆同时改变前两拍的
-          PR。阴影标出两种二度示例中未下传的 P 波。
-        </li>
-        <li>
-          三度。心房和心室各自激动，P 波和 QRS
-          没有固定配对。青色滑杆调整心房率，橙色滑杆调整交界性逸搏频率。每组显示 5 个 P
-          波，逸搏会跨组继续。
-        </li>
-      </ul>
-      <h3>调整橙色滑杆</h3>
-      <p>
-        束支阻滞时调节 QRS 时限，阴影标出两个 QRS 终点之间的时间。一度房室阻滞时调节从 P 波起点到
-        QRS 起点的 PR 间期，阴影标出两个 QRS 起点之间的时间。点击时限条即可跳到对应的边界。
-      </p>
-      <p>
-        暂停后拖动滑杆，可在同一时刻比较调参前后的变化。不完全性束支阻滞每档 1 ms，其他时长每档 5
-        ms。频率每档 1 次/分，联律间期比例每档 1
-        个百分点。复位键恢复当前示例的默认值。改变示例或参数会清除旧测量。
-      </p>
-      <p>
-        「重点导联」和「单导联」将两组波形上下排列，3×4 和 12
-        行视图把它们叠加在同一刻度上。对照时，测量工具显示同一时间段内两组各自的电压变化。
-      </p>
-      <h3>旋转与定位</h3>
-      <p>
-        拖动旋转，滚轮或双指捏合缩放。按住 Shift
-        拖动、右键拖动或双指同向移动可平移。双击模型恢复四腔视角。
-      </p>
-      <p>
-        空格播放或暂停。拖动心电图，或点击下方的时相名称即可定格。左右方向键每次移动 10
-        ms。选中三维画布时，方向键改为旋转。暂停时仍可调整视角和图层。
-      </p>
-      <h3>导联与心率</h3>
-      <p>
-        拖动顶部青色滑杆或点加减号可改变模拟心率。下方的 0.01×、0.1×、0.25× 和 1×
-        只改变观察速度。0.01× 时每秒前进 10 ms。分步回放时单拍示例用 0.1×，多拍示例用 0.25×。
-      </p>
-      <p>
-        3×4 的四列共用同一时间段。点击导联名称选中，双击或双点波形放大，再双击返回。12
-        行视图可纵向比较。右上角的展开键可单独查看波形，按 Esc 返回。
-      </p>
-      <p>
-        固定模式显示完整波形。扫描模式加亮已扫过的部分。滚动模式将波形向左移动，暂停后可在当前窗口中定位。选择「一组」可查看完整多拍示例。房颤的「平均周期」按平均室率计算，早搏的「参考周期」按基础心率计算。也可选择
-        2.5 秒、5 秒或 10 秒。
-      </p>
-      <p>
-        点击 P、QRS、T 或模型上的房室标注可以跳到对应电活动。房颤和房扑用「基线」和「F 波」代替 P
-        波键。标注跳转到示例时刻，选中导联的实际极值可能在其他时刻。将鼠标移到曲线上可读时间和电压。点击测量后，在一条导联上拖出区间或依次点两次，读取时间差和电压差的绝对值。按
-        Esc 或再次点击测量退出。
-      </p>
-      <p>
-        电压单位为
-        mV。蓝色虚线与「四腔读数」中的左室容积来自同一模型，使用独立的归一化刻度。对照时双行分别显示各侧容积，波形叠加时只画正常侧容积。图形随窗口自适应，不能用实体尺量取毫米数。
-      </p>
-      <h3>冠脉灌注与心肌供血区</h3>
-      <p>
-        点「冠脉灌注」（窄屏显示「冠脉」）。用分支按钮或心脏旁的标注切换血管，也可在波形区按上下键。再点「冠脉灌注」或「←
-        心电图」返回。珊瑚红的前降支（LAD）对应左室前壁、前间隔和心尖，紫色的回旋支（LCx）对应左室侧壁和后外侧壁，蓝色的右冠（RCA）对应右室游离壁和左室下壁。切到「后面观」可看后降支。
-      </p>
-      <p>
-        上图是模拟主动脉压，下图是所选分支流量。保持正常 75
-        次/分，点「心室射血」再点「心室充盈」。充盈时心肌对血管的挤压减弱，前降支流量从约 67 升至
-        156 mL/min。分支均值按完整节律计算。跨瓣流量使用 mL/s，比较时请注意单位。
-      </p>
-      <p>
-        「冠状动脉」控制血管和狭窄标记，「稀疏血流」控制亮带与跨瓣粒子，「心肌壁」控制供血区底色和斜纹。颜色表示右优势型供血区示意，真实边界因人而异。可参阅<a
-          href="https://www.ncbi.nlm.nih.gov/sites/books/NBK470256/"
-          target="_blank"
-          rel="noopener"
-          >冠脉解剖</a
-        >和<a
-          href="https://pmc.ncbi.nlm.nih.gov/articles/PMC9724998/"
-          target="_blank"
-          rel="noopener"
-          >冠脉血流的时相变化</a
-        >。
-      </p>
-      <h3>压力与容积曲线</h3>
-      <p>
-        点「压容曲线」（窄屏显示「曲线」）查看左室压力和容积随时间的变化。拖动曲线定位，用下拉菜单或在波形区按上下键切换心腔。同步对照时，青色实线表示正常侧，橙色虚线表示示例或实验侧。再点一次可回到同一时刻的心电图。
-      </p>
-      <p>
-        压力和容积跟随游标。每搏量是同侧心室从本次 QRS 起点到下次 QRS
-        起点的总射血量。平均心输出量按完整节律折算到每分钟。选「心房颤动」，依次点「短 RR」和「长
-        RR」，看左室每搏量如何变化，再比较两次的平均心输出量。
-      </p>
-      <h3>四腔读数与跨瓣血流</h3>
-      <p>
-        点击心电图上方的「四腔读数」，在播放栏上方查看同一时刻四个心腔的模拟压力（mmHg）和容积（mL）。同步对照时，青色为正常侧，橙色为示例或实验侧。点击「等容收缩」，再单步前进，观察心室压力和容积怎样变化。
-      </p>
-      <p>
-        点「跨瓣血流」切换到四个瓣膜的模拟读数。压差（mmHg）按血流方向用上游压力减去下游压力。正压差使瓣膜开放，压差为零或负值时关闭。开度为
-        0% 表示关闭，100% 表示完全开放。流量（mL/s）为当前的正向流量。再次点击已选按钮可收起读数。
-      </p>
-      <p>
-        切到「心室射血」，观察主动脉瓣和肺动脉瓣的流量，再切到「心室充盈」，看二尖瓣和三尖瓣的变化。每次瓣膜开放后，第一个粒子在累计通过
-        2.5 mL 时穿过瓣口，此后每 5 mL
-        一个。肺动脉两支交替计数。瞬时流量请看表格。模型仅供教学，未模拟瓣膜反流。
-      </p>
-      <h3>颜色与图层</h3>
-      <ul>
-        <li>
-          蓝色表示右心与肺动脉血流，粉红表示左心与主动脉血流。心脏表面的冠状动脉默认显示为红色，进入灌注视图后按分支着色。
-        </li>
-        <li>
-          在正常侧，上方的金色光点是窦房结，下方的是房室结。红叉标出示例中阻断的束支。虚线示意心房内的传播，实线示意希氏束、左右束支及末梢分支。心肌泛金表示去极化，淡紫表示心室复极。
-        </li>
-        <li>
-          关闭心肌收缩可固定心脏外形，单独观察电活动、瓣膜和血流。关闭心肌与心腔可查看内层结构。标注随视角移动。
-        </li>
-      </ul>
-      <h3>模型与边界</h3>
-      <p>
-        正常侧默认 75 次/分，可调范围为 60–100 次/分。窦速示例为 101–150 次/分，窦缓为 40–59
-        次/分。两种早搏每组 4 拍，各演示一种起源和代偿间歇。二度示例固定传导比例。三度示例采用窄 QRS
-        的交界性逸搏，频率可调范围为 40–50
-        次/分。阻滞部位、频率和传导比例是本例设定，不能代表全部临床表现。
-      </p>
-      <p>
-        房颤采用可重复的 30
-        拍序列。房扑仅演示固定比例下传。两者省略整体心房收缩。室速仅演示右室起源的单形性室速，心房按
-        75 次/分独立激动。这些示例按实际心搏间隔调整动画，无法预测患者的血压或每搏输出量。
-      </p>
-      <p>
-        12
-        导联来自参数化合成波形，肢体导联按电压关系推导。没有使用患者记录或三维躯干电场求解。压力、容积、流量、心肌形变、传导路径、瓣叶及流线均为教学示意。完全性束支阻滞示例中，受影响心室的机械延迟单独假设为
-        30 ms。粒子只显示跨瓣血流。滑杆数值不能表示疾病严重程度。未经临床验证，不能用于诊断。
-      </p>
-      <p>
-        节律与波形参考 MSD 手册的<a
-          href="https://www.msdmanuals.com/professional/cardiovascular-disorders/specific-cardiac-arrhythmias/atrial-fibrillation"
-          target="_blank"
-          rel="noopener"
-          >心房颤动</a
-        >和<a
-          href="https://www.msdmanuals.com/professional/cardiovascular-disorders/specific-cardiac-arrhythmias/atrial-flutter"
-          target="_blank"
-          rel="noopener"
-          >心房扑动</a
-        >条目，以及<a
-          href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10541285/"
-          target="_blank"
-          rel="noopener"
-          >室性心动过速综述</a
-        >。
-      </p>
-      <p>
-        心率和早搏的波形特征参考<a
-          href="https://www.ncbi.nlm.nih.gov/books/NBK549803/"
-          target="_blank"
-          rel="noopener"
-          >临床心电图概论</a
-        >，代偿间歇参考<a
-          href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5642031/"
-          target="_blank"
-          rel="noopener"
-          >心电图间歇综述</a
-        >。运动、睡眠等因素也会影响心率。
-      </p>
-      <p>
-        不完全性束支阻滞及房室阻滞的定义参考
-        <a
-          href="https://www.acc.org/~/media/Non-Clinical/Files-PDFs-Excel-MS-Word-etc/Guidelines/2018/Guidelines_Made_Simple_2018_Bradycardia.pdf#page=7"
-          target="_blank"
-          rel="noopener"
-          >ACC/AHA/HRS 指南表 3</a
-        >。束支阻滞的波形特征参考
-        <a
-          href="https://www.msdmanuals.com/professional/cardiovascular-disorders/specific-cardiac-arrhythmias/bundle-branch-block-and-fascicular-block"
-          target="_blank"
-          rel="noopener"
-          >MSD 手册专业版</a
-        >，传导示意参考<a
-          href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8142372/"
-          target="_blank"
-          rel="noopener"
-          >右束支阻滞综述</a
-        >和<a
-          href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3294208/"
-          target="_blank"
-          rel="noopener"
-          >左束支阻滞综述</a
-        >。房室传导与逸搏示例参考
-        <a
-          href="https://www.msdmanuals.com/professional/cardiovascular-disorders/specific-cardiac-arrhythmias/atrioventricular-block"
-          target="_blank"
-          rel="noopener"
-          >MSD 手册的房室阻滞章节</a
-        >。
-      </p>
-      <p>
-        波形参考
-        <a href="https://ecg.utah.edu/lesson/3" target="_blank" rel="noopener">犹他大学心电图教程</a
-        >。时序参考
-        <a href="https://cvphysiology.com/heart-disease/hd002b" target="_blank" rel="noopener"
-          >等容收缩</a
-        >、<a href="https://cvphysiology.com/heart-disease/hd002c" target="_blank" rel="noopener"
-          >快速射血</a
-        >及
-        <a
-          href="https://openstax.org/books/anatomy-and-physiology/pages/19-3-cardiac-cycle"
-          target="_blank"
-          rel="noopener"
-          >OpenStax 心动周期</a
-        >。
-      </p>
+      <div id="basicHelp">
+        <h3>跟着一次心跳看</h3>
+        <p>
+          点播放，让心脏慢慢跳动。黄色亮线表示电信号，蓝色和红色标出右心和左心的血流。点下方「泵出血液」和「流入心室」，看哪些箭头亮起来。
+        </p>
+        <p>
+          拖动心脏可以旋转，双击心脏恢复视角。点击心腔的名字或拖动下方的心电图，可以停在想看的时刻。单导联从一个角度记录电活动，点「12
+          导联」可以同时看十二个角度。
+        </p>
+        <h3>比较两颗心脏</h3>
+        <p>
+          点「无疾病」选择示例。青色是正常心脏，橙色是示例。点「慢放示例」观察关键时刻。选冠脉狭窄时，拖动橙色滑杆改变血管变窄的程度，点「解除狭窄」看变化。
+        </p>
+        <h3>切换到进阶版</h3>
+        <p>
+          页头可随时切换版本，当前时刻、心率和视角都会保留。进阶版可以查看传导路径、压力、容积和流量，测量心电图或做自由实验。从实验切到普通版，仍可观察原来的结果。刷新后回到普通版的正常心脏。
+        </p>
+        <p>图像、血流和波形是教学模拟，不能用于诊断。</p>
+      </div>
+      <div id="advancedHelp" hidden>
+        <details id="timings">
+          <summary>查看当前传导时序</summary>
+          <table>
+            <caption id="timingCaption"></caption>
+            <thead>
+              <tr>
+                <th scope="col" id="timingLabel">传导过程</th>
+                <th scope="col" id="timingNormal">正常</th>
+                <th scope="col" id="timingPeer">阻滞</th>
+              </tr>
+            </thead>
+            <tbody id="timingRows"></tbody>
+          </table>
+          <div id="timingNote">起止时间从窦房结放电起算，单位为 ms。横线表示该路径未参与传导。</div>
+        </details>
+        <h3>选择疾病与同步对照</h3>
+        <p>
+          进阶版可以调节示例参数、选图层、测量和查看定量曲线。点页头的「普通版」可在相同时刻查看简化的心脏与通俗讲解。切换时会退出测量，保留实验设置。
+        </p>
+        <p>
+          打开页面时只显示正常心脏。点顶部「无疾病」菜单选择示例，即可同步对照。点「正常」可暂时只看正常心脏，保留当前示例。要结束对照，在菜单中选回「无疾病」。
+        </p>
+        <p>
+          青色为正常对照，橙色为当前示例。两颗心脏共用时间轴和视角。心律与传导示例可点击「分步回放」在关键时刻自动停留，拖动波形可随时接管。
+        </p>
+        <h3>冠脉狭窄与心肌缺血</h3>
+        <p>
+          选「前降支狭窄」进入充盈期对照。黄圈标出狭窄段，橙色滑杆调节管径缩小的百分比。初始缩小
+          80%，剩余管径为原来的
+          20%。点分支按钮或冠脉标注可切换到另一支，狭窄程度保持不变。每次只模拟一处狭窄。
+        </p>
+        <p>
+          狭窄段引起额外压降，远端压差等于主动脉压减去有效背压和狭窄压降。点「充盈期流量」观察这一时刻的流量。图中白线标出模拟需求，设为同心率正常侧该分支整拍平均流量的
+          80%。供血缺口表示需求中未被整拍平均流量满足的比例。心室壁上的斜纹随缺口增大而加深。
+        </p>
+        <p>
+          点「V4 · ST 段」和「V4 · T 波」分别比较两侧电位。把狭窄调到
+          50%，观察流量下降但仍满足需求时的波形。点「解除狭窄」将管径恢复正常，点「恢复示例」回到
+          80%。
+        </p>
+        <p>
+          本例只演示一种可能的 ST 段压低和 T 波变化，导联与电压均为教学设定。100%
+          表示该支前向血流停止。模型未纳入自身调节、侧支供血或心肌梗死过程，不能用于临床诊断。参阅<a
+            href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6379830/"
+            target="_blank"
+            rel="noopener"
+            >狭窄压降模型</a
+          >和<a href="https://pubmed.ncbi.nlm.nih.gov/15586190/" target="_blank" rel="noopener"
+            >ST 段压低的定位局限</a
+          >。
+        </p>
+        <h3>房颤、房扑与室速</h3>
+        <p>
+          青色滑杆只改变正常对照。橙色滑杆调节示例侧。心室行的数字表示本组第几个
+          QRS，点击数字可定位到该波群起点。
+        </p>
+        <ul>
+          <li>
+            心房颤动。调节平均室率，范围为 80–140 次/分。先在 II 导联比较「短 RR」和「长
+            RR」，再点「细小 f 波」切到 V1。心房行显示连续的颤动信号，时序表列出每个 QRS
+            的起点和前一段 RR。
+          </li>
+          <li>
+            心房扑动。观察右房折返和 II、III、aVF 导联的锯齿状 F 波。把下传比从 2∶1 调到
+            3∶1、4∶1，心房率保持 300 次/分，室率依次为 150、100、75 次/分。点击 F
+            可定位到对应的心房激动。
+          </li>
+          <li>
+            室性心动过速。室率可调范围为 120–200 次/分。点击「连续宽波」看第 3 个宽
+            QRS，阴影标出每个波群的 140 ms 时限。再点「独立 P 波」，对照心房、心室两行的相对位置。
+          </li>
+        </ul>
+        <h3>窦性心律与早搏</h3>
+        <ul>
+          <li>
+            窦性心动过速与过缓。青色滑杆调对照心率，橙色滑杆调示例心率。看 II 导联相邻 R
+            峰的间距，再检查每个 P 波后是否都有 QRS。每组显示示例侧的 5 拍。
+          </li>
+          <li>
+            房性早搏。第 3 拍从右心房低位提前发出。阴影标出 P′ 波，随后出现窄
+            QRS。比较房早前后两个窦性 P 波的间距与两个基础周期。
+          </li>
+          <li>
+            室性早搏。第 3 拍从右室提前发出。阴影标出宽 QRS，观察 II 导联随后的反向 T
+            波。对比室早前后两个窦性 QRS 的起点，查看完全代偿间歇。
+          </li>
+        </ul>
+        <p>
+          早搏示例中，青色滑杆控制基础心率。橙色百分比表示联律间期占基础周期的比例，数值越小，早搏越早出现。基础心率为
+          75 次/分时，一个周期为 800 ms，70% 对应 560
+          ms。点击心脏上的「房早起点」或「室早起点」可定位到异位激动开始时刻。
+        </p>
+        <h3>自由实验</h3>
+        <p>
+          自由实验按单拍调参。首次进入会复制当前单拍传导阻滞示例。若选了「无疾病」、冠脉狭窄或多拍示例，则从正常传导开始。选择束支延迟或阻断，再逐项调节节点停留、路径速度和起始延迟。下拉菜单会列出已调的参数。灰色项目本拍不参与传导，恢复通路后会沿用之前的设置。点击实验心脏上的房室结或束支标注可直接选中参数，点击阻滞点可查看游离壁传播。
+        </p>
+        <p>
+          试试「全部复位」后选择左束支阻滞。把房室结停留设为 128 ms，再将阻滞侧游离壁的起始延迟设为
+          10 ms。此时 PR 为 240 ms，QRS 为 150 ms。Δ 表示与正常侧的时长差。点 PR 读数跳到 QRS
+          起点，点 QRS 读数跳到终点。心电图的阴影标出实验侧的 QRS 区间。
+        </p>
+        <p>
+          房室结停留默认随心率变化，手动调节后固定。「单项复位」恢复当前节点或路径的默认值。「全部复位」保留心率，清除所有传导设置。「载入示例」会替换实验设置。「返回教学」会保留实验设置，刷新页面后清除。
+        </p>
+        <p>
+          相对速度以各段参考速度为基准。局部调速可能不改变整段时限。超出单拍时序范围时，页面会提示并保留上次有效值。心电图使用教学模板，不能据此推断阻滞程度。
+        </p>
+        <h3>观察传导阻滞</h3>
+        <ul>
+          <li>
+            右束支阻滞。激动经左束支和室间隔传向右室。看 V1 末段的第二个向上波峰 R′，再看 I、V6 的宽
+            S 波。
+          </li>
+          <li>
+            左束支阻滞。激动从右室经室间隔传向左室。看 V1 向下的 QS 波和 I、V6 宽而有切迹的 R 波。
+          </li>
+          <li>
+            不完全性右束支或左束支阻滞。本例两条束支均可下传，其中一条稍迟。右侧看 V1 的 R′
+            波，左侧看 V6 的 R 峰。
+          </li>
+          <li>
+            一度房室阻滞。看 II 导联，两组 P 波同步，阻滞侧每个 P 波后仍有
+            QRS。本例的额外延迟发生在房室结，QRS 仍为 85 ms。
+          </li>
+        </ul>
+        <h3>在 II 导联逐拍对照</h3>
+        <p>
+          二度和三度示例默认显示「一组」。从上排 P 波往下找对应的
+          QRS。桌面版可点击心房、心室轨道上的标记，跳到该次激动的起点。展开「查看当前传导时序」可核对本组的时间。
+        </p>
+        <ul>
+          <li>
+            二度Ⅰ型。默认 PR 依次为 160、220、260 ms，第 4 个 P 波未下传。橙色滑杆调整漏搏前最后一次
+            PR。继续播放，观察下一组的 PR 缩短。
+          </li>
+          <li>
+            二度Ⅱ型。前两拍 PR 相等，第 3 个 P 波未下传。滑杆同时改变前两拍的
+            PR。阴影标出两种二度示例中未下传的 P 波。
+          </li>
+          <li>
+            三度。心房和心室各自激动，P 波和 QRS
+            没有固定配对。青色滑杆调整心房率，橙色滑杆调整交界性逸搏频率。每组显示 5 个 P
+            波，逸搏会跨组继续。
+          </li>
+        </ul>
+        <h3>调整橙色滑杆</h3>
+        <p>
+          束支阻滞时调节 QRS 时限，阴影标出两个 QRS 终点之间的时间。一度房室阻滞时调节从 P 波起点到
+          QRS 起点的 PR 间期，阴影标出两个 QRS 起点之间的时间。点击时限条即可跳到对应的边界。
+        </p>
+        <p>
+          暂停后拖动滑杆，可在同一时刻比较调参前后的变化。不完全性束支阻滞每档 1 ms，其他时长每档 5
+          ms。频率每档 1 次/分，联律间期比例每档 1
+          个百分点。复位键恢复当前示例的默认值。改变示例或参数会清除旧测量。
+        </p>
+        <p>
+          「重点导联」和「单导联」将两组波形上下排列，3×4 和 12
+          行视图把它们叠加在同一刻度上。对照时，测量工具显示同一时间段内两组各自的电压变化。
+        </p>
+        <h3>旋转与定位</h3>
+        <p>
+          拖动旋转，滚轮或双指捏合缩放。按住 Shift
+          拖动、右键拖动或双指同向移动可平移。双击模型恢复四腔视角。
+        </p>
+        <p>
+          空格播放或暂停。拖动心电图，或点击下方的时相名称即可定格。左右方向键每次移动 10
+          ms。选中三维画布时，方向键改为旋转。暂停时仍可调整视角和图层。
+        </p>
+        <h3>导联与心率</h3>
+        <p>
+          拖动顶部青色滑杆或点加减号可改变模拟心率。下方的 0.01×、0.1×、0.25× 和 1×
+          只改变观察速度。0.01× 时每秒前进 10 ms。分步回放时单拍示例用 0.1×，多拍示例用 0.25×。
+        </p>
+        <p>
+          3×4 的四列共用同一时间段。点击导联名称选中，双击或双点波形放大，再双击返回。12
+          行视图可纵向比较。右上角的展开键可单独查看波形，按 Esc 返回。
+        </p>
+        <p>
+          固定模式显示完整波形。扫描模式加亮已扫过的部分。滚动模式将波形向左移动，暂停后可在当前窗口中定位。选择「一组」可查看完整多拍示例。房颤的「平均周期」按平均室率计算，早搏的「参考周期」按基础心率计算。也可选择
+          2.5 秒、5 秒或 10 秒。
+        </p>
+        <p>
+          点击 P、QRS、T 或模型上的房室标注可以跳到对应电活动。房颤和房扑用「基线」和「F 波」代替 P
+          波键。标注跳转到示例时刻，选中导联的实际极值可能在其他时刻。将鼠标移到曲线上可读时间和电压。点击测量后，在一条导联上拖出区间或依次点两次，读取时间差和电压差的绝对值。按
+          Esc 或再次点击测量退出。
+        </p>
+        <p>
+          电压单位为
+          mV。蓝色虚线与「四腔读数」中的左室容积来自同一模型，使用独立的归一化刻度。对照时双行分别显示各侧容积，波形叠加时只画正常侧容积。图形随窗口自适应，不能用实体尺量取毫米数。
+        </p>
+        <h3>冠脉灌注与心肌供血区</h3>
+        <p>
+          点「冠脉灌注」（窄屏显示「冠脉」）。用分支按钮或心脏旁的标注切换血管，也可在波形区按上下键。再点「冠脉灌注」或「←
+          心电图」返回。珊瑚红的前降支（LAD）对应左室前壁、前间隔和心尖，紫色的回旋支（LCx）对应左室侧壁和后外侧壁，蓝色的右冠（RCA）对应右室游离壁和左室下壁。切到「后面观」可看后降支。
+        </p>
+        <p>
+          上图是模拟主动脉压，下图是所选分支流量。保持正常 75
+          次/分，点「心室射血」再点「心室充盈」。充盈时心肌对血管的挤压减弱，前降支流量从约 67 升至
+          156 mL/min。分支均值按完整节律计算。跨瓣流量使用 mL/s，比较时请注意单位。
+        </p>
+        <p>
+          「冠状动脉」控制血管和狭窄标记，「稀疏血流」控制亮带与跨瓣粒子，「心肌壁」控制供血区底色和斜纹。颜色表示右优势型供血区示意，真实边界因人而异。可参阅<a
+            href="https://www.ncbi.nlm.nih.gov/sites/books/NBK470256/"
+            target="_blank"
+            rel="noopener"
+            >冠脉解剖</a
+          >和<a
+            href="https://pmc.ncbi.nlm.nih.gov/articles/PMC9724998/"
+            target="_blank"
+            rel="noopener"
+            >冠脉血流的时相变化</a
+          >。
+        </p>
+        <h3>压力与容积曲线</h3>
+        <p>
+          点「压容曲线」（窄屏显示「曲线」）查看左室压力和容积随时间的变化。拖动曲线定位，用下拉菜单或在波形区按上下键切换心腔。同步对照时，青色实线表示正常侧，橙色虚线表示示例或实验侧。再点一次可回到同一时刻的心电图。
+        </p>
+        <p>
+          压力和容积跟随游标。每搏量是同侧心室从本次 QRS 起点到下次 QRS
+          起点的总射血量。平均心输出量按完整节律折算到每分钟。选「心房颤动」，依次点「短 RR」和「长
+          RR」，看左室每搏量如何变化，再比较两次的平均心输出量。
+        </p>
+        <h3>四腔读数与跨瓣血流</h3>
+        <p>
+          点击心电图上方的「四腔读数」，在播放栏上方查看同一时刻四个心腔的模拟压力（mmHg）和容积（mL）。同步对照时，青色为正常侧，橙色为示例或实验侧。点击「等容收缩」，再单步前进，观察心室压力和容积怎样变化。
+        </p>
+        <p>
+          点「跨瓣血流」切换到四个瓣膜的模拟读数。压差（mmHg）按血流方向用上游压力减去下游压力。正压差使瓣膜开放，压差为零或负值时关闭。开度为
+          0% 表示关闭，100% 表示完全开放。流量（mL/s）为当前的正向流量。再次点击已选按钮可收起读数。
+        </p>
+        <p>
+          切到「心室射血」，观察主动脉瓣和肺动脉瓣的流量，再切到「心室充盈」，看二尖瓣和三尖瓣的变化。每次瓣膜开放后，第一个粒子在累计通过
+          2.5 mL 时穿过瓣口，此后每 5 mL
+          一个。肺动脉两支交替计数。瞬时流量请看表格。模型仅供教学，未模拟瓣膜反流。
+        </p>
+        <h3>颜色与图层</h3>
+        <ul>
+          <li>
+            蓝色表示右心与肺动脉血流，粉红表示左心与主动脉血流。心脏表面的冠状动脉默认显示为红色，进入灌注视图后按分支着色。
+          </li>
+          <li>
+            在正常侧，上方的金色光点是窦房结，下方的是房室结。红叉标出示例中阻断的束支。虚线示意心房内的传播，实线示意希氏束、左右束支及末梢分支。心肌泛金表示去极化，淡紫表示心室复极。
+          </li>
+          <li>
+            关闭心肌收缩可固定心脏外形，单独观察电活动、瓣膜和血流。关闭心肌与心腔可查看内层结构。标注随视角移动。
+          </li>
+        </ul>
+        <h3>模型与边界</h3>
+        <p>
+          正常侧默认 75 次/分，可调范围为 60–100 次/分。窦速示例为 101–150 次/分，窦缓为 40–59
+          次/分。两种早搏每组 4 拍，各演示一种起源和代偿间歇。二度示例固定传导比例。三度示例采用窄
+          QRS 的交界性逸搏，频率可调范围为 40–50
+          次/分。阻滞部位、频率和传导比例是本例设定，不能代表全部临床表现。
+        </p>
+        <p>
+          房颤采用可重复的 30
+          拍序列。房扑仅演示固定比例下传。两者省略整体心房收缩。室速仅演示右室起源的单形性室速，心房按
+          75 次/分独立激动。这些示例按实际心搏间隔调整动画，无法预测患者的血压或每搏输出量。
+        </p>
+        <p>
+          12
+          导联来自参数化合成波形，肢体导联按电压关系推导。没有使用患者记录或三维躯干电场求解。压力、容积、流量、心肌形变、传导路径、瓣叶及流线均为教学示意。完全性束支阻滞示例中，受影响心室的机械延迟单独假设为
+          30 ms。粒子只显示跨瓣血流。滑杆数值不能表示疾病严重程度。未经临床验证，不能用于诊断。
+        </p>
+        <p>
+          节律与波形参考 MSD 手册的<a
+            href="https://www.msdmanuals.com/professional/cardiovascular-disorders/specific-cardiac-arrhythmias/atrial-fibrillation"
+            target="_blank"
+            rel="noopener"
+            >心房颤动</a
+          >和<a
+            href="https://www.msdmanuals.com/professional/cardiovascular-disorders/specific-cardiac-arrhythmias/atrial-flutter"
+            target="_blank"
+            rel="noopener"
+            >心房扑动</a
+          >条目，以及<a
+            href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10541285/"
+            target="_blank"
+            rel="noopener"
+            >室性心动过速综述</a
+          >。
+        </p>
+        <p>
+          心率和早搏的波形特征参考<a
+            href="https://www.ncbi.nlm.nih.gov/books/NBK549803/"
+            target="_blank"
+            rel="noopener"
+            >临床心电图概论</a
+          >，代偿间歇参考<a
+            href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5642031/"
+            target="_blank"
+            rel="noopener"
+            >心电图间歇综述</a
+          >。运动、睡眠等因素也会影响心率。
+        </p>
+        <p>
+          不完全性束支阻滞及房室阻滞的定义参考
+          <a
+            href="https://www.acc.org/~/media/Non-Clinical/Files-PDFs-Excel-MS-Word-etc/Guidelines/2018/Guidelines_Made_Simple_2018_Bradycardia.pdf#page=7"
+            target="_blank"
+            rel="noopener"
+            >ACC/AHA/HRS 指南表 3</a
+          >。束支阻滞的波形特征参考
+          <a
+            href="https://www.msdmanuals.com/professional/cardiovascular-disorders/specific-cardiac-arrhythmias/bundle-branch-block-and-fascicular-block"
+            target="_blank"
+            rel="noopener"
+            >MSD 手册专业版</a
+          >，传导示意参考<a
+            href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8142372/"
+            target="_blank"
+            rel="noopener"
+            >右束支阻滞综述</a
+          >和<a
+            href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3294208/"
+            target="_blank"
+            rel="noopener"
+            >左束支阻滞综述</a
+          >。房室传导与逸搏示例参考
+          <a
+            href="https://www.msdmanuals.com/professional/cardiovascular-disorders/specific-cardiac-arrhythmias/atrioventricular-block"
+            target="_blank"
+            rel="noopener"
+            >MSD 手册的房室阻滞章节</a
+          >。
+        </p>
+        <p>
+          波形参考
+          <a href="https://ecg.utah.edu/lesson/3" target="_blank" rel="noopener"
+            >犹他大学心电图教程</a
+          >。时序参考
+          <a href="https://cvphysiology.com/heart-disease/hd002b" target="_blank" rel="noopener"
+            >等容收缩</a
+          >、<a href="https://cvphysiology.com/heart-disease/hd002c" target="_blank" rel="noopener"
+            >快速射血</a
+          >及
+          <a
+            href="https://openstax.org/books/anatomy-and-physiology/pages/19-3-cardiac-cycle"
+            target="_blank"
+            rel="noopener"
+            >OpenStax 心动周期</a
+          >。
+        </p>
+      </div>
       <details>
         <summary>模型来源与开源许可</summary>
         <p>
