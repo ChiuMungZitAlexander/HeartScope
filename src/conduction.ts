@@ -26,8 +26,24 @@ export interface ExperimentClock extends Rhythm {
   readonly baseline: Rhythm
 }
 
+export interface NormalClock extends Rhythm {
+  readonly free?: false
+  readonly sequence?: undefined
+  readonly condition: 'normal'
+  readonly baseline: Rhythm
+}
+
 export type GuidedClock = Conduction | SequenceClock
-export type ComparisonClock = GuidedClock | ExperimentClock
+export type ComparisonClock = NormalClock | GuidedClock | ExperimentClock
+
+// No lesson selected. Keep the same sinus timing for the heart and ECG.
+export function normalClock(baseline: Rhythm): NormalClock {
+  return { ...baseline, baseline, condition: 'normal', sequence: undefined }
+}
+
+export function isGuided(clock: ComparisonClock): clock is GuidedClock {
+  return !clock.free && clock.condition !== 'normal'
+}
 
 export interface Conduction extends Rhythm {
   readonly free?: false

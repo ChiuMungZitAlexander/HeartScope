@@ -605,7 +605,7 @@ dialog summary {
 #timings tr > :nth-child(2) {
   color: var(--mint);
 }
-#timings tr > :last-child {
+#timings tr > :nth-child(3) {
   color: #ffb277;
 }
 dialog pre {

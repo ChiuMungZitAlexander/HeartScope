@@ -1,6 +1,13 @@
 import { experimentPanel } from './lab.ts'
 import { anatomy } from './anatomy.ts'
-import { conduction, presets, type ComparisonClock, type GuidedClock } from './conduction.ts'
+import {
+  conduction,
+  isGuided,
+  normalClock,
+  presets,
+  type ComparisonClock,
+  type GuidedClock,
+} from './conduction.ts'
 import {
   sequences,
   sequenceClock,
@@ -65,21 +72,23 @@ type LessonId = keyof typeof examples
 const intervals = Object.fromEntries(
   Object.entries(examples).map(([id, p]) => [id, p.initial]),
 ) as Record<LessonId, number>
-let example: LessonId = 'rbbb'
+type Selection = LessonId | 'normal'
+let example: Selection = 'normal'
 const isMulti = (id: LessonId): id is SequenceKind => Object.hasOwn(sequences, id)
-function guided(base: Rhythm): GuidedClock {
-  return isMulti(example)
-    ? sequenceClock(base, example, intervals[example])
-    : conduction(base, example, intervals[example])
+function guided(base: Rhythm, id: LessonId): GuidedClock {
+  return isMulti(id) ? sequenceClock(base, id, intervals[id]) : conduction(base, id, intervals[id])
 }
-let clock: ComparisonClock = conduction(rhythm(), example)
+function teachingClock(base: Rhythm) {
+  return example === 'normal' ? normalClock(base) : guided(base, example)
+}
+let clock: ComparisonClock = teachingClock(rhythm())
 let refresh = true,
-  t = lesson(clock).primary[3],
+  t = clock.fromRef(193),
   playing = false,
   speed = REPLAY_SPEED,
   then: number | null = null,
   request = 0
-let scene: Scene = 'compare',
+let scene: Scene = 'normal',
   tour: number | null = null
 const opts = setupLayers(invalidate)
 const drawHemodynamics = hemodynamicsPanel(invalidate)
@@ -87,7 +96,7 @@ function setBPM(value: number) {
   if (tour !== null) play(false)
   const bpm = Math.min(100, Math.max(60, Math.round(value)))
   const base = rhythm(bpm)
-  const next = clock.free ? lab.changeRate(base) : guided(base)
+  const next = clock.free ? lab.changeRate(base) : teachingClock(base)
   if (!next) {
     $('bpm').value = String(clock.bpm)
     return
@@ -109,7 +118,7 @@ function setBPM(value: number) {
         : (scene === 'normal' ? next.baseline : next).fromRef(timing.toRef(local))
   }
   clock = next
-  if (!clock.free) panelLesson.configure(clock)
+  configureLesson()
   then = null
   displayRate()
   invalidate()
@@ -223,7 +232,7 @@ function frame(now: number) {
   const previousTime = t
   if (playing && then != null) {
     const delta = Math.max(0, now - then)
-    if (tour === null || clock.free) t += delta * speed
+    if (tour === null || !isGuided(clock)) t += delta * speed
     else {
       tour += Math.min(delta, 180)
       const step = replayAt(tour, clock)
@@ -255,7 +264,7 @@ function frame(now: number) {
       pane.labels(project, opts, view, scene === 'compare', timing, time)
     }
   }
-  if (scene === 'compare' && !clock.free) panelLesson.draw(clock, clock.sequence ? t : ms)
+  if (scene === 'compare' && isGuided(clock)) panelLesson.draw(clock, clock.sequence ? t : ms)
   drawHemodynamics(clock, t, scene)
   trace.draw(delayed ?? s, t, clock, playing)
   if (playing) invalidate(false)
@@ -359,15 +368,23 @@ function resize() {
   syncStatus()
   invalidate()
 }
+function configureLesson() {
+  if (isGuided(clock)) panelLesson.configure(clock)
+  $('tuning').hidden = scene === 'normal' || !!clock.free
+}
 function setScene(next: Scene) {
   if (tour !== null) play(false)
-  scene = next
+  // A normal-only view can retain a selected lesson for a quick comparison.
+  // Clearing the selection removes the second clock and the mode switch.
+  const standalone = !clock.free && clock.condition === 'normal'
+  scene = standalone ? 'normal' : next
+  $('scenes').hidden = standalone
   $('app').dataset.scene = scene
   document
     .querySelectorAll<HTMLButtonElement>('button[data-scene]')
     .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scene === scene)))
   $('interval').disabled = scene === 'normal'
-  if (!clock.free) panelLesson.configure(clock)
+  configureLesson()
   trace.setScene(scene, clock)
   drawer(false)
   resize()
@@ -376,17 +393,19 @@ $('freeMode').onclick = () => {
   play(false)
   const free = !clock.free
   const previous = clock
-  clock = clock.free ? guided(clock.baseline) : lab.enter(clock)
+  clock = clock.free ? teachingClock(clock.baseline) : lab.enter(clock)
   if (previous.rr !== clock.rr) t = clock.fromRef(previous.toRef(wrap(t, previous.rr)))
   $('app').classList.toggle('free', free)
   $('freeMode').setAttribute('aria-pressed', String(free))
   $('freeMode').title = free ? '返回教学，保留本次实验' : '进入自由实验'
   setText('modeName', free ? '返回教学' : '自由实验')
   $('labChoices').hidden = $('lab').hidden = !free
-  $('lessonChoice').hidden = $('tuning').hidden = $('lesson').hidden = free
+  $('lessonChoice').hidden = $('lesson').hidden = free
   displayRate()
   setScene(scene === 'normal' ? 'compare' : scene)
-  if (clock.sequence) {
+  if (!clock.free && example === 'normal') {
+    trace.showKey(1)
+  } else if (clock.sequence) {
     trace.showKey(1)
     seek(lesson(clock).primary[3])
   }
@@ -394,12 +413,16 @@ $('freeMode').onclick = () => {
 }
 $('example').onchange = () => {
   const next = $('example').value
-  if (!Object.hasOwn(examples, next)) return
+  if (next !== 'normal' && !Object.hasOwn(examples, next)) return
   const previousMulti = !!clock.sequence
-  example = next as LessonId
-  clock = guided(clock.baseline)
+  example = next as Selection
+  clock = teachingClock(clock.baseline)
   displayRate()
   setScene(scene === 'normal' ? 'compare' : scene)
+  if (clock.condition === 'normal') {
+    trace.showKey(1)
+    return seek(wrap(t, clock.rr))
+  }
   const [lead, , , time] = lesson(clock).primary
   if (previousMulti || clock.sequence) trace.showKey(lead)
   else trace.selectFeatureLead(lead)
@@ -407,21 +430,23 @@ $('example').onchange = () => {
 }
 function adjustInterval(value: number) {
   if (tour !== null) play(false)
-  if (clock.free) return
+  if (!isGuided(clock)) return
   const { condition, baseline } = clock
   intervals[condition] = value
-  clock = guided(baseline)
+  clock = guided(baseline, condition)
   panelLesson.configure(clock)
   invalidate()
 }
 $('interval').oninput = () => adjustInterval($('interval').valueAsNumber)
-$('resetInterval').onclick = () => adjustInterval(examples[example].initial)
+$('resetInterval').onclick = () => {
+  if (isGuided(clock)) adjustInterval(examples[clock.condition].initial)
+}
 function replayLabel(active: boolean) {
   $('replay').setAttribute('aria-pressed', String(active))
   $('replayText').textContent = active ? '停止回放' : '分步回放'
 }
 $('replay').onclick = () => {
-  if (clock.free) return
+  if (!isGuided(clock)) return
   if (tour !== null) {
     play(false)
     return
@@ -470,8 +495,8 @@ document.querySelectorAll<HTMLButtonElement>('button[data-scene]').forEach((b) =
   if (next === 'normal' || next === 'blocked' || next === 'compare')
     b.onclick = () => setScene(next)
 })
-$('example').value = clock.condition
-setBPM(75)
-setScene('compare')
-trace.showKey(6)
+$('example').value = example
+displayRate()
+setScene('normal')
+trace.showKey(1)
 play(false)

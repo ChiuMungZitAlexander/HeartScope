@@ -84,6 +84,8 @@ export function timingTable(clock: ComparisonClock, time = 0) {
     example = clock.activation
   const rows = $('timingRows')
   rows.replaceChildren()
+  const standalone = !clock.free && clock.condition === 'normal'
+  $('timingPeer').hidden = standalone
   if (clock.sequence) {
     const seq = clock.sequence
     const escape = clock.condition === 'complete'
@@ -174,7 +176,11 @@ export function timingTable(clock: ComparisonClock, time = 0) {
   setText('timingNormal', '正常')
   setText('timingNote', '起止时间从窦房结放电起算，单位为 ms。横线表示该路径未参与传导。')
   setText('timingPeer', clock.free ? '实验' : '阻滞')
-  const name = clock.free ? '自由实验' : presets[clock.condition].name
+  const name = clock.free
+    ? '自由实验'
+    : clock.condition === 'normal'
+      ? '正常传导'
+      : presets[clock.condition].name
   setText('timingCaption', name + ' · ' + clock.bpm + ' 次/分')
   function row(label: string, a: Transit | null, b: Transit | null) {
     if (!a && !b) return
@@ -183,7 +189,7 @@ export function timingTable(clock: ComparisonClock, time = 0) {
     th.scope = 'row'
     th.textContent = label
     tr.append(th)
-    for (const span of [a, b])
+    for (const span of standalone ? [a] : [a, b])
       tr.insertCell().textContent = span ? Math.round(span.start) + '–' + Math.round(span.end) : '—'
     rows.append(tr)
   }

@@ -3,6 +3,7 @@ import {
   presetParameters,
   presets,
   type GuidedClock,
+  type NormalClock,
   type Example,
   type ExperimentClock,
 } from './conduction.ts'
@@ -246,8 +247,9 @@ export function experimentPanel(
   delay.oninput = () => adjust('delayMs')
   speed.oninput = () => adjust('speed')
 
-  function enter(lesson: GuidedClock) {
+  function enter(lesson: GuidedClock | NormalClock) {
     if (!current) {
+      if (lesson.condition === 'normal') return apply(lesson.baseline, {}, av)!
       if (lesson.sequence) {
         const first = apply(lesson.baseline, {}, av)!
         message('自由实验按单拍调参，已从正常传导开始。返回教学可继续多拍示例。')

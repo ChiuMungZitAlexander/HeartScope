@@ -1,9 +1,27 @@
 import { test } from 'bun:test'
 import assert from 'node:assert/strict'
 import { feature, keyLeads, lesson, traceBoxes, traceHighlight } from '../src/comparison.ts'
-import { conduction, freeExperiment, presetParameters } from '../src/conduction.ts'
+import { conduction, freeExperiment, normalClock, presetParameters } from '../src/conduction.ts'
 import { rhythm } from '../src/rhythm.ts'
 import { sampleAt } from '../src/signal.ts'
+
+test('A normal-only view follows the sinus clock without a lesson or an experimental QRS', () => {
+  for (const bpm of [60, 75, 100]) {
+    const base = rhythm(bpm)
+    const clock = normalClock(base)
+    assert.equal(clock.condition, 'normal')
+    assert.equal(clock.baseline, base)
+    assert.equal(clock.sequence, undefined)
+    assert.ok(!clock.free)
+    assert.equal(keyLeads(clock.condition)[0], 1)
+    const mark = traceHighlight(clock)
+    assert.equal(mark.start, base.activation.qrsStart)
+    assert.equal(mark.end, base.activation.qrsEnd)
+    assert.equal(mark.legend, '正常 QRS 85 ms')
+    const boxes = traceBoxes('key', 960, 240, 1, 'normal', clock.condition)
+    assert.ok(boxes.every((b) => !b.blocked && !b.shade))
+  }
+})
 
 test('An unblocked experiment has its own QRS start and no bundle-specific annotations', () => {
   const clock = freeExperiment(rhythm(), {

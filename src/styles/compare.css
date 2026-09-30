@@ -894,8 +894,15 @@
   background: none;
   cursor: default;
 }
-#app[data-scene='normal'] #tuning {
-  visibility: hidden;
+#scenes[hidden] + #experiment #lessonChoice {
+  color: var(--mint);
+}
+#scenes[hidden] + #experiment #example {
+  background: var(--raised);
+  border-color: #345765;
+}
+#scenes[hidden] + #experiment #example:hover {
+  border-color: var(--mint);
 }
 @media (max-width: 1440px) {
   .rhythm span,
@@ -1001,6 +1008,9 @@
     grid-area: 2/2/3/4;
     gap: 14px;
   }
+  #scenes[hidden] + #experiment {
+    grid-area: 2/1/3/-1;
+  }
   #tuning {
     flex: 1;
     gap: 10px;
@@ -1047,11 +1057,16 @@
   #rateBox {
     gap: 3px;
   }
-  #app[data-scene='normal'] #tuning {
-    display: none;
+  #app:has(#scenes[hidden]) {
+    --bar: 86px;
   }
-  #app[data-scene='normal'] #experiment .choice,
-  #app[data-scene='normal'] #example {
+  header:has(#scenes[hidden]) {
+    grid-template-rows: 42px 38px;
+  }
+  #app[data-scene='normal'] #lessonChoice {
+    flex: 1;
+  }
+  #app[data-scene='normal'] #lessonChoice #example {
     width: 100%;
   }
   #intervalValue {

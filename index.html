@@ -10,7 +10,7 @@
     </style>
   </head>
   <body>
-    <div id="app" data-scene="compare">
+    <div id="app" data-scene="normal">
       <header>
         <div class="brand">
           <svg viewBox="0 0 40 40" aria-hidden="true">
@@ -19,14 +19,16 @@
           >HeartScope<small>{{VERSION}}</small>
         </div>
         <i class="divider"></i>
-        <nav id="scenes" class="seg" aria-label="观察模式">
-          <button data-scene="compare" aria-pressed="true">
+        <nav id="scenes" class="seg" aria-label="观察模式" hidden>
+          <button data-scene="compare" aria-pressed="false">
             <svg viewBox="0 0 24 20">
               <rect x="1" y="2" width="9" height="16" rx="1.5" />
               <rect x="14" y="2" width="9" height="16" rx="1.5" /></svg
             >同步对照
           </button>
-          <button data-scene="normal" aria-pressed="false" title="只看正常传导">正常</button>
+          <button data-scene="normal" aria-pressed="true" title="只看正常传导，保留所选示例">
+            正常
+          </button>
           <button id="peerScene" data-scene="blocked" aria-pressed="false" title="只看所选阻滞示例">
             阻滞
           </button>
@@ -34,6 +36,7 @@
         <div id="experiment" role="group" aria-label="传导实验">
           <label id="lessonChoice" class="choice">
             <select id="example" aria-label="选择心律与传导示例">
+              <option value="normal" selected>无疾病</option>
               <optgroup label="窦性心律">
                 <option value="tachy">窦性心动过速</option>
                 <option value="brady">窦性心动过缓</option>
@@ -48,7 +51,7 @@
                 <option value="vt">室性心动过速</option>
               </optgroup>
               <optgroup label="束支传导阻滞">
-                <option value="rbbb" selected>右束支阻滞</option>
+                <option value="rbbb">右束支阻滞</option>
                 <option value="lbbb">左束支阻滞</option>
                 <option value="irbbb">不完全右束支</option>
                 <option value="ilbbb">不完全左束支</option>
@@ -61,7 +64,7 @@
               </optgroup>
             </select>
           </label>
-          <div id="tuning">
+          <div id="tuning" hidden>
             <label for="interval"
               ><span id="intervalName">QRS</span>
               <output id="intervalValue" for="interval">140</output>
@@ -321,7 +324,7 @@
           <div class="sideCaption" id="sideCaption">阻滞侧瓣膜</div>
           <div class="row">
             <h2 id="phase">心室射血</h2>
-            <span id="elapsed">324 ms</span>
+            <span id="elapsed">193 ms</span>
           </div>
           <p id="explain"></p>
           <div class="gates">
@@ -361,7 +364,7 @@
             ><strong>12 导联</strong>
           </div>
           <div id="layouts" class="seg" role="group" aria-label="心电图布局">
-            <button id="keyLayout" data-layout="key" aria-pressed="false" title="V1、I、V6">
+            <button id="keyLayout" data-layout="key" aria-pressed="false" title="II、I、V1">
               重点导联
             </button>
             <button data-layout="grid" aria-pressed="true" title="3 行 4 列同步对照">
@@ -517,7 +520,7 @@
           ><button value="0.25">0.25×</button><button value="1">1×</button>
         </div>
         <div class="time" id="timeReadout" title="当前心搏内时间和每拍时长">
-          <b id="ms">324</b> / <span id="rr">800</span> ms
+          <b id="ms">193</b> / <span id="rr">800</span> ms
         </div>
         <nav id="stops" aria-label="定位到时相并暂停"></nav>
       </footer>
@@ -544,8 +547,10 @@
       </details>
       <h3>比较心律与传导</h3>
       <p>
-        顶部橙色菜单可切换 15
-        个教学示例。青色为正常对照，橙色为当前示例。两颗心脏共用时间轴和视角。点击「分步回放」可在关键时刻自动停留，拖动波形可随时接管。
+        打开页面时只显示正常心脏。点顶部「无疾病」菜单选择示例，即可同步对照。点「正常」可暂时只看正常心脏，保留当前示例。要结束对照，在菜单中选回「无疾病」。
+      </p>
+      <p>
+        青色为正常对照，橙色为当前示例。两颗心脏共用时间轴和视角。点击「分步回放」可在关键时刻自动停留，拖动波形可随时接管。
       </p>
       <h3>房颤、房扑与室速</h3>
       <p>
@@ -590,7 +595,7 @@
       </p>
       <h3>自由实验</h3>
       <p>
-        自由实验按单拍调参。首次进入会复制当前单拍示例，从多拍示例进入则从正常传导开始。选择束支延迟或阻断，再逐项调节节点停留、路径速度和起始延迟。下拉菜单会列出已调的参数。灰色项目本拍不参与传导，恢复通路后会沿用之前的设置。点击实验心脏上的房室结或束支标注可直接选中参数，点击阻滞点可查看游离壁传播。
+        自由实验按单拍调参。首次进入会复制当前单拍示例。若选了「无疾病」或多拍示例，则从正常传导开始。选择束支延迟或阻断，再逐项调节节点停留、路径速度和起始延迟。下拉菜单会列出已调的参数。灰色项目本拍不参与传导，恢复通路后会沿用之前的设置。点击实验心脏上的房室结或束支标注可直接选中参数，点击阻滞点可查看游离壁传播。
       </p>
       <p>
         试试「全部复位」后选择左束支阻滞。把房室结停留设为 128 ms，再将阻滞侧游离壁的起始延迟设为 10

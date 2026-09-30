@@ -47,11 +47,25 @@ test('playback presets expose the four exact rates and their visible multipliers
   ])
 })
 
+test('First paint shows the normal heart with no disease chosen', () => {
+  const header = html.slice(html.indexOf('<body>'), html.indexOf('</header>'))
+  expect(header).toContain('<div id="app" data-scene="normal">')
+  expect(header).toMatch(/<nav id="scenes"[^>]* hidden>/)
+  expect(header).toContain('data-scene="normal" aria-pressed="true"')
+  expect(header).toContain('<div id="tuning" hidden>')
+  const menu = header.split('id="example"')[1].split('</select>')[0]
+  expect(menu.match(/<option[^>]* selected[^>]*>[^<]+/g)).toEqual([
+    '<option value="normal" selected>无疾病',
+  ])
+})
+
 test('The offline lesson selector includes every rhythm while the lab imports single beats only', () => {
   function options(id: string) {
     const menu = html.split('id="' + id + '"')[1].split('</select>')[0]
     return [...menu.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]).sort()
   }
-  expect(options('example')).toEqual(Object.keys({ ...presets, ...sequences }).sort())
+  expect(options('example')).toEqual(
+    ['normal', ...Object.keys(presets), ...Object.keys(sequences)].sort(),
+  )
   expect(options('labSource')).toEqual(Object.keys(presets).sort())
 })

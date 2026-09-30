@@ -37,6 +37,7 @@ const rhythmNames = {
 export function peerName(clock: ComparisonClock) {
   if (clock.free) return '实验'
   const id = clock.condition
+  if (id === 'normal') return '正常'
   return isSinusRate(id) || isPremature(id) || isArrhythmia(id) ? rhythmNames[id] : '阻滞'
 }
 export const hasBundleBlock = (condition: Condition) => condition === 'rbbb' || condition === 'lbbb'
@@ -211,14 +212,14 @@ export function lesson(clock: GuidedClock) {
 // The shaded interval and jump target always refer to the current beat.
 // Experimental QRS boundaries come directly from the activated network.
 export function traceHighlight(clock: ComparisonClock) {
-  if (clock.free) {
+  if (clock.free || clock.condition === 'normal') {
     const { qrsStart: start, qrsEnd: end } = clock.activation
     return {
       start,
       end,
-      legend: '实验 QRS ' + Math.round(end - start) + ' ms',
+      legend: peerName(clock) + ' QRS ' + Math.round(end - start) + ' ms',
       button: '起点',
-      title: '定位实验侧 QRS 起点',
+      title: '定位' + peerName(clock) + '侧 QRS 起点',
       time: start,
       lead: undefined,
     }
